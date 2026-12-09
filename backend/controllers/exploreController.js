@@ -1,11 +1,14 @@
 
 import Post from "../models/Post.js";
 import User from "../models/User.js";
+import { getVisibleAccountIds } from "../utils/access.js";
 
 // Get Trending Hashtags
 export const getTrendingHashtags = async (req, res, next) => {
   try {
+    const visibleIds = await getVisibleAccountIds(req.user);
     const hashtags = await Post.aggregate([
+      { $match: { user: { $in: visibleIds } } },
       {
         $unwind: "$hashtags",
       },
@@ -30,7 +33,6 @@ export const getTrendingHashtags = async (req, res, next) => {
       hashtags,
     });
   } catch (error) {
-    console.error("GET TRENDING HASHTAGS ERROR:", error);
     next(error);
   }
 };
@@ -53,10 +55,11 @@ export const getRecommendations = async (req, res, next) => {
 
     const recommendations = await User.find({
       _id: {
-        $nin: [...followingIds, currentUser._id],
+        $nin: [...followingIds, currentUser._id, ...currentUser.blockedUsers],
       },
+      blockedUsers: { $ne: currentUser._id },
     })
-      .select("-password")
+      .select("username profilePicture bio isPrivate")
       .limit(10);
 
     res.status(200).json({
@@ -65,7 +68,6 @@ export const getRecommendations = async (req, res, next) => {
       users: recommendations,
     });
   } catch (error) {
-    console.error("GET RECOMMENDATIONS ERROR:", error);
     next(error);
   }
 };
@@ -86,10 +88,13 @@ export const getSuggestedUsers = async (req, res, next) => {
         $nin: [
           ...currentUser.following,
           currentUser._id,
+          ...currentUser.blockedUsers,
+          ...currentUser.blockedUsers,
         ],
       },
+      blockedUsers: { $ne: currentUser._id },
     })
-      .select("-password")
+      .select("username profilePicture bio isPrivate")
       .limit(10);
 
     res.status(200).json({
@@ -98,7 +103,6 @@ export const getSuggestedUsers = async (req, res, next) => {
       users: suggestedUsers,
     });
   } catch (error) {
-    console.error("GET SUGGESTED USERS ERROR:", error);
     next(error);
   }
 };
@@ -106,7 +110,9 @@ export const getSuggestedUsers = async (req, res, next) => {
 // Get Popular Posts
 export const getPopularPosts = async (req, res, next) => {
   try {
+    const visibleIds = await getVisibleAccountIds(req.user);
     const posts = await Post.aggregate([
+      { $match: { user: { $in: visibleIds } } },
       {
         $addFields: {
           engagement: {
@@ -132,7 +138,6 @@ export const getPopularPosts = async (req, res, next) => {
       posts,
     });
   } catch (error) {
-    console.error("GET POPULAR POSTS ERROR:", error);
     next(error);
   }
 };
