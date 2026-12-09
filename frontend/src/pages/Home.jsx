@@ -1,19 +1,26 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import api from "../services/api";
-import { AuthContext } from "../context/AuthContext";
+import { Link } from "react-router-dom";
+import { AuthContext } from "../context/AuthContextValue";
 
 const Home = () => {
   const { user } = useContext(AuthContext);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [paginationError, setPaginationError] = useState("");
   const [error, setError] = useState("");
   const [commentText, setCommentText] = useState({});
+  const [replyText, setReplyText] = useState({});
   const [savedPosts, setSavedPosts] = useState([]);
   const [pendingLikes, setPendingLikes] = useState({});
   const [likeErrors, setLikeErrors] = useState({});
   const [pendingComments, setPendingComments] = useState({});
   const [pendingCommentDeletes, setPendingCommentDeletes] = useState({});
   const [commentErrors, setCommentErrors] = useState({});
+  const [postActionErrors, setPostActionErrors] = useState({});
   const pendingLikeIds = useRef(new Set());
   const pendingCommentPostIds = useRef(new Set());
   const pendingCommentIds = useRef(new Set());
@@ -24,22 +31,35 @@ const Home = () => {
 
   const fetchPosts = async () => {
     try {
-      const response = await api.get("/posts");
-
-      console.log("Posts response:", response.data);
-
-      const postsData = response.data.posts || response.data;
-
-      setPosts(postsData);
-    } catch (error) {
-      console.error(
-        "Failed to fetch posts:",
-        error.response?.data || error.message
-      );
-
+      const [response, savedResponse] = await Promise.all([
+        api.get("/posts?page=1&limit=10"),
+        api.get("/saved"),
+      ]);
+      setPosts(response.data.posts || []);
+      setHasMore(Boolean(response.data.hasMore));
+      setPage(1);
+      setSavedPosts((savedResponse.data.posts || []).map((post) => post._id));
+    } catch {
       setError("Failed to load posts");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (!hasMore || loadingMore) return;
+    setLoadingMore(true);
+    setPaginationError("");
+    try {
+      const nextPage = page + 1;
+      const response = await api.get(`/posts?page=${nextPage}&limit=10`);
+      setPosts((current) => [...current, ...(response.data.posts || [])]);
+      setHasMore(Boolean(response.data.hasMore));
+      setPage(nextPage);
+    } catch {
+      setPaginationError("Could not load more posts. Please try again.");
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -99,7 +119,6 @@ const handleLike = async (postId) => {
       )
     );
   } catch (error) {
-    console.error("Failed to update post like:", error.response?.data || error);
     setLikeErrors((previous) => ({
       ...previous,
       [postId]:
@@ -158,7 +177,6 @@ const handleComment = async (postId) => {
 
     setCommentText((previous) => ({ ...previous, [postId]: "" }));
   } catch (error) {
-    console.error("Failed to add comment:", error.response?.data || error);
     setCommentErrors((previous) => ({
       ...previous,
       [postId]:
@@ -201,7 +219,6 @@ const handleDeleteComment = async (postId, commentId) => {
       )
     );
   } catch (error) {
-    console.error("Failed to delete comment:", error.response?.data || error);
     setCommentErrors((previous) => ({
       ...previous,
       [postId]:
@@ -215,6 +232,27 @@ const handleDeleteComment = async (postId, commentId) => {
       ...previous,
       [commentId]: false,
     }));
+  }
+};
+
+const handleReply = async (postId, commentId) => {
+  const text = replyText[commentId]?.trim();
+  if (!text) return;
+  try {
+    const { data } = await api.post(`/comments/${postId}/${commentId}/reply`, { text });
+    setPosts((items) => items.map((post) => post._id === postId ? { ...post, comments: data.comments } : post));
+    setReplyText((items) => ({ ...items, [commentId]: "" }));
+  } catch (error) {
+    setCommentErrors((items) => ({ ...items, [postId]: error.response?.data?.message || "Could not add reply." }));
+  }
+};
+
+const handleDeleteReply = async (postId, commentId, replyId) => {
+  try {
+    const { data } = await api.delete(`/comments/${postId}/${commentId}/replies/${replyId}`);
+    setPosts((items) => items.map((post) => post._id === postId ? { ...post, comments: data.comments } : post));
+  } catch (error) {
+    setCommentErrors((items) => ({ ...items, [postId]: error.response?.data?.message || "Could not delete reply." }));
   }
 };
 
@@ -237,10 +275,38 @@ const handleSave = async (postId) => {
       ]);
     }
   } catch (error) {
-    console.error(
-      "Save error:",
-      error.response?.data || error.message
-    );
+    setPostActionErrors((items) => ({ ...items, [postId]: error.response?.data?.message || "Could not update saved posts." }));
+  }
+};
+
+const handleDeletePost = async (post) => {
+  if (!window.confirm("Delete this post? This cannot be undone.")) return;
+  try {
+    await api.delete(`/posts/${post._id}`);
+    setPosts((items) => items.filter((item) => item._id !== post._id));
+  } catch (error) {
+    setPostActionErrors((items) => ({ ...items, [post._id]: error.response?.data?.message || "Could not delete the post." }));
+  }
+};
+
+const handleEditPost = async (post) => {
+  const caption = window.prompt("Edit post caption", post.caption || "");
+  if (caption === null) return;
+  try {
+    const response = await api.put(`/posts/${post._id}`, { caption });
+    setPosts((items) => items.map((item) => item._id === post._id ? { ...item, caption: response.data.post.caption } : item));
+  } catch (error) {
+    setPostActionErrors((items) => ({ ...items, [post._id]: error.response?.data?.message || "Could not update the post." }));
+  }
+};
+
+const handleSharePost = async (post) => {
+  const url = `${window.location.origin}/post/${post._id}`;
+  try {
+    if (navigator.share) await navigator.share({ title: "A post", text: post.caption || "View this post", url });
+    else { await navigator.clipboard.writeText(url); setPostActionErrors((items) => ({ ...items, [post._id]: "Post link copied." })); }
+  } catch (error) {
+    if (error.name !== "AbortError") setPostActionErrors((items) => ({ ...items, [post._id]: "Could not share this post." }));
   }
 };
 
@@ -280,7 +346,7 @@ const handleSave = async (postId) => {
               borderRadius: "10px",
               marginBottom: "20px",
               overflow: "hidden",
-              backgroundColor: "#fff",
+              backgroundColor: "var(--surface)",
               boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
             }}
           >
@@ -292,24 +358,16 @@ const handleSave = async (postId) => {
                 fontWeight: "bold",
               }}
             >
-              {post.user?.username || "Unknown User"}
+              <Link to={`/profile/${post.user?._id || post.user}`}>
+                {post.user?.username || "Unknown User"}
+              </Link>
             </div>
 
 
 
-            {post.image?.url && (
-
-              <img
-                src={post.image.url}
-                alt="Post"
-                style={{
-                  width:"100%",
-                  maxHeight:"500px",
-                  objectFit:"cover",
-                }}
-              />
-
-            )}
+            {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => (
+              <img key={image.public_id || image.url} src={image.url} alt={`Post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />
+            ))}
 
 
 
@@ -377,6 +435,10 @@ const handleSave = async (postId) => {
                   ? "🔖 Saved"
                   : "🔖 Save"}
               </button>
+
+              <button type="button" onClick={() => handleSharePost(post)} style={{ marginLeft: 10 }}>Share</button>
+              {(post.user?._id || post.user)?.toString() === getCurrentUserId()?.toString() && <span className="post-owner-actions"><button type="button" onClick={() => handleEditPost(post)}>Edit</button><button type="button" onClick={() => handleDeletePost(post)}>Delete</button></span>}
+              {postActionErrors[post._id] && <p role="status">{postActionErrors[post._id]}</p>}
 
               <p>
                 {post.likes?.length || 0} Likes
@@ -448,6 +510,8 @@ const handleSave = async (postId) => {
         {comment.text}
       </p>
     </div>
+    {comment.replies?.map((reply) => <div key={reply._id} className="reply-row"><span><strong>{reply.user?.username || "User"}</strong> {reply.text}</span>{(reply.user?._id || reply.user)?.toString() === getCurrentUserId()?.toString() && <button type="button" onClick={() => handleDeleteReply(post._id, comment._id, reply._id)}>Delete</button>}</div>)}
+    <form className="reply-form" onSubmit={(event) => { event.preventDefault(); handleReply(post._id, comment._id); }}><input aria-label="Reply" value={replyText[comment._id] || ""} maxLength={500} onChange={(event) => setReplyText((items) => ({ ...items, [comment._id]: event.target.value }))} placeholder="Reply to comment…" /><button type="submit">Reply</button></form>
 
     {normalizeLikeId(comment.user) === getCurrentUserId()?.toString() && (
       <button
@@ -484,6 +548,13 @@ const handleSave = async (postId) => {
         ))
 
       )}
+
+      {hasMore && (
+        <button type="button" onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? "Loading…" : "Load more posts"}
+        </button>
+      )}
+      {paginationError && <p role="alert">{paginationError}</p>}
 
     </div>
   );
