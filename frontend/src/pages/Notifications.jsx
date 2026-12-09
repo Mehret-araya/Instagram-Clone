@@ -1,42 +1,56 @@
 
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import socket from "../services/socket";
 
 const Notifications = () => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [error, setError] = useState("");
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (requestedPage = 1) => {
     try {
-      const response = await api.get("/notifications");
-
-      console.log(
-        "Notifications:",
-        response.data
-      );
-
-      setNotifications(
-        response.data.notifications || []
-      );
-    } catch (error) {
-      console.error(
-        "Notification error:",
-        error.response?.data || error.message
-      );
+      const response = await api.get(`/notifications?page=${requestedPage}&limit=20`);
+      setHasMore(Boolean(response.data.hasMore));
+      setPage(requestedPage);
+      setNotifications((items) => {
+        const incoming = response.data.notifications || [];
+        const known = new Set(incoming.map((item) => item._id));
+        return requestedPage === 1
+          ? [...incoming, ...items.filter((item) => !known.has(item._id))]
+          : [...items, ...incoming.filter((item) => !items.some((current) => current._id === item._id))];
+      });
+    } catch {
+      setError("Could not load notifications.");
     } finally {
       setLoading(false);
     }
   };
 
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    await fetchNotifications(page + 1);
+    setLoadingMore(false);
+  };
+
   useEffect(() => {
-    fetchNotifications();
+    queueMicrotask(fetchNotifications);
+    const onNotification = (notification) => setNotifications((items) => items.some((item) => item._id === notification._id) ? items : [notification, ...items]);
+    socket.on("newNotification", onNotification);
+    return () => socket.off("newNotification", onNotification);
   }, []);
 
   const handleMarkAsRead = async (notificationId) => {
+    if (notifications.find((notification) => notification._id === notificationId)?.isRead) return;
     try {
       await api.put(
         `/notifications/${notificationId}/read`
       );
+      window.dispatchEvent(new Event("notification-read"));
 
       setNotifications((previous) =>
         previous.map((notification) =>
@@ -48,11 +62,16 @@ const Notifications = () => {
             : notification
         )
       );
+    } catch { setError("Could not update notification."); }
+  };
+
+  const handleFollowRequest = async (notification, action) => {
+    try {
+      await api.post(`/follow/requests/${notification.sender?._id}`, { action });
+      await handleMarkAsRead(notification._id);
+      setNotifications((items) => items.filter((item) => item._id !== notification._id));
     } catch (error) {
-      console.error(
-        "Mark notification error:",
-        error.response?.data || error.message
-      );
+      window.alert(error.response?.data?.message || "Could not update the follow request.");
     }
   };
 
@@ -69,6 +88,7 @@ const Notifications = () => {
       }}
     >
       <h1>Notifications</h1>
+      {error && <p role="alert">{error}</p>}
 
       {notifications.length === 0 ? (
         <p>No notifications yet.</p>
@@ -87,8 +107,8 @@ const Notifications = () => {
               cursor: "pointer",
               backgroundColor:
                 notification.isRead
-                  ? "#fff"
-                  : "#f0f8ff",
+                  ? "var(--surface)"
+                  : "color-mix(in srgb, var(--accent) 12%, var(--surface))",
             }}
           >
             <strong>
@@ -117,9 +137,16 @@ const Notifications = () => {
                 New
               </small>
             )}
+            {notification.type === "follow_request" && !notification.isRead && (
+              <div className="request-actions">
+                <button type="button" onClick={(event) => { event.stopPropagation(); handleFollowRequest(notification, "accept"); }}>Accept</button>
+                <button type="button" onClick={(event) => { event.stopPropagation(); handleFollowRequest(notification, "decline"); }}>Decline</button>
+              </div>
+            )}
           </div>
         ))
       )}
+      {hasMore && <button type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading…" : "Load more"}</button>}
     </div>
   );
 };
