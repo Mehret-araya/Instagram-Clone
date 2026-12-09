@@ -25,6 +25,8 @@ const notificationSchema = new mongoose.Schema(
             "like",
             "comment",
             "follow",
+            "follow_request",
+            "story_view",
             "message"
         ],
         required:true
@@ -36,6 +38,7 @@ const notificationSchema = new mongoose.Schema(
         ref:"Post",
         default:null
     },
+    story: { type: mongoose.Schema.Types.ObjectId, ref: "Story", default: null },
 
 
     message:{
@@ -59,6 +62,8 @@ const notificationSchema = new mongoose.Schema(
 );
 
 
+
+notificationSchema.index({ receiver: 1, createdAt: -1 });
 
 const Notification = mongoose.model(
     "Notification",
