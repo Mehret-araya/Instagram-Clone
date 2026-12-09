@@ -8,7 +8,7 @@ A full stack social application built as a portfolio project by **Mehret Araya**
 - User profiles with biography, website, profile photo, private-account setting, followers, and following.
 - Follow requests for private accounts and block/unblock controls.
 - Image posts with captions and hashtags, likes, comments, replies, and saved posts.
-- Authenticated home feed from the current user and accepted follows, with page-based pagination.
+- Authenticated home feed with the user's own posts, accepted follows, and public posts, ordered newest first with cursor pagination.
 - Username, caption, and hashtag search; suggested users and popular posts.
 - Expiring image stories and viewer tracking.
 - Direct message history and real-time Socket.IO messages, typing indicators, online status events, and read state.
@@ -142,7 +142,7 @@ All API endpoints are under `/api`. Most application endpoints require `Authoriz
 | Resource | Routes |
 |---|---|
 | Authentication | `POST /auth/register`, `POST /auth/login` |
-| Posts | `GET /posts?page=1&limit=10`, `GET /posts/:id`, `POST /posts`, `PUT /posts/:id`, `DELETE /posts/:id` |
+| Posts | `GET /posts?limit=10&cursor=<nextCursor>`, `GET /posts/:id`, `POST /posts`, `PUT /posts/:id`, `DELETE /posts/:id` |
 | Likes/comments | `/likes/:postId`, `/comments/:postId`, `/comments/:postId/:commentId` |
 | Profiles | `GET /users/:id`, `GET /users/profile/:id`, `PUT /users/profile` |
 | Follows/privacy | `/follow/:id`, `/follow/requests`, `/follow/block/:id` |
@@ -165,7 +165,9 @@ cd ../backend
 npm test
 ```
 
-The backend tests cover account-visibility rules, registration/password hashing, JWT middleware, and an HTTP registration route using a mocked database model. Frontend tests use the existing Vite SSR pipeline to render representative pages; they do not simulate browser clicks or layout. Full database-backed API and browser interaction suites remain future work. Manual checks against a development database are needed for registration/login, follow/privacy behavior, media uploads, posts, stories, messages, notifications, and mobile layouts. Do not use production data for development tests.
+The feed accepts a page size from 1 to 30 (default 10), returns `hasMore` and `nextCursor`, and rejects offset pagination. The cursor orders by `createdAt` and `_id` so posts with equal timestamps have a stable order. Visibility is shared with search and explore: owners, accepted followers of private accounts, and any viewer of public accounts can see posts, except when either account has blocked the other.
+
+Backend tests cover account visibility, feed authentication and access rules, cursor pagination and validation, private post ownership, registration/password hashing, and JWT middleware using mocked database models. Frontend tests use the existing Vite SSR pipeline to check feed loading markup and request parameters; they do not simulate browser clicks or layout. A live MongoDB explain plan and browser interaction tests remain unavailable without a development database/browser setup. Do not use production data for development tests.
 
 ## Deployment notes
 
