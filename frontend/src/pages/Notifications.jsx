@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 import socket from "../services/socket";
 
@@ -10,6 +11,7 @@ const Notifications = () => {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
+  const [pendingRequests, setPendingRequests] = useState([]);
 
   const fetchNotifications = async (requestedPage = 1) => {
     try {
@@ -39,6 +41,7 @@ const Notifications = () => {
 
   useEffect(() => {
     queueMicrotask(fetchNotifications);
+    api.get("/follow/requests").then(({ data }) => setPendingRequests(data.requests || [])).catch(() => {});
     const onNotification = (notification) => setNotifications((items) => items.some((item) => item._id === notification._id) ? items : [notification, ...items]);
     socket.on("newNotification", onNotification);
     return () => socket.off("newNotification", onNotification);
@@ -68,10 +71,22 @@ const Notifications = () => {
   const handleFollowRequest = async (notification, action) => {
     try {
       await api.post(`/follow/requests/${notification.sender?._id}`, { action });
+      setPendingRequests((items) => items.filter((item) => item.from?._id !== notification.sender?._id));
       await handleMarkAsRead(notification._id);
       setNotifications((items) => items.filter((item) => item._id !== notification._id));
     } catch (error) {
       window.alert(error.response?.data?.message || "Could not update the follow request.");
+    }
+  };
+
+  const handlePendingRequest = async (requesterId, action) => {
+    try {
+      const { data } = await api.post(`/follow/requests/${requesterId}`, { action });
+      setPendingRequests((items) => items.filter((item) => item.from?._id !== requesterId));
+      setNotifications((items) => items.map((item) => item.type === "follow_request" && item.sender?._id === requesterId ? { ...item, isRead: true } : item));
+      for (let index = 0; index < (data.notificationsMarkedRead || 0); index += 1) window.dispatchEvent(new Event("notification-read"));
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not update the follow request.");
     }
   };
 
@@ -89,6 +104,14 @@ const Notifications = () => {
     >
       <h1>Notifications</h1>
       {error && <p role="alert">{error}</p>}
+
+      <section className="pending-requests" aria-labelledby="pending-requests-title">
+        <h2 id="pending-requests-title">Follow requests {pendingRequests.length > 0 && <span>({pendingRequests.length})</span>}</h2>
+        {pendingRequests.length === 0 ? <p>No pending requests.</p> : pendingRequests.map((request) => <div className="pending-request-row" key={request.id || request.from?._id}>
+          <Link to={`/profile/${request.from?._id}`} className="pending-request-person">{request.from?.profilePicture ? <img src={request.from.profilePicture} alt="" /> : <span>{request.from?.username?.[0]?.toUpperCase()}</span>}<strong>@{request.from?.username}</strong></Link>
+          <div className="request-actions"><button type="button" onClick={() => handlePendingRequest(request.from._id, "accept")}>Approve</button><button type="button" onClick={() => handlePendingRequest(request.from._id, "decline")}>Decline</button></div>
+        </div>)}
+      </section>
 
       {notifications.length === 0 ? (
         <p>No notifications yet.</p>
