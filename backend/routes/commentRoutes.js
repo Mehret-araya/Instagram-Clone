@@ -5,6 +5,7 @@ import {
   addComment,
   deleteComment,
   addReply,
+  deleteReply,
 } from "../controllers/commentController.js";
 
 const router = express.Router();
@@ -15,6 +16,8 @@ router.post(
   authMiddleware,
   addComment
 );
+
+router.delete("/:postId/:commentId/replies/:replyId", authMiddleware, deleteReply);
 
 // Delete Comment
 router.delete(
