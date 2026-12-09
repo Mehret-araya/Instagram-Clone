@@ -1,7 +1,8 @@
 
 import mongoose from "mongoose";
 import Post from "../models/Post.js";
-import Notification from "../models/Notification.js";
+import { canViewPost } from "../utils/access.js";
+import { publishNotification } from "../utils/notifications.js";
 
 const isValidObjectId = (id) => mongoose.isObjectIdOrHexString(id);
 
@@ -31,6 +32,7 @@ export const addComment = async (req, res, next) => {
         message: "Post not found",
       });
     }
+    if (!await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
 
     post.comments.push({
       user: req.user._id,
@@ -39,11 +41,11 @@ export const addComment = async (req, res, next) => {
     });
 
     await post.save();
-    await post.populate("comments.user", "username profilePicture");
+    await post.populate("comments.user comments.replies.user", "username profilePicture");
 
     // Create notification for post owner
     if (post.user.toString() !== req.user._id.toString()) {
-      await Notification.create({
+      await publishNotification({
         receiver: post.user,
         sender: req.user._id,
         type: "comment",
@@ -57,7 +59,6 @@ export const addComment = async (req, res, next) => {
       comments: post.comments,
     });
   } catch (error) {
-    console.error("ADD COMMENT ERROR:", error);
     next(error);
   }
 };
@@ -83,6 +84,7 @@ export const deleteComment = async (req, res, next) => {
         message: "Post not found",
       });
     }
+    if (!await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
 
     const comment = post.comments.id(commentId);
 
@@ -125,7 +127,7 @@ export const deleteComment = async (req, res, next) => {
     }
 
     const updatedPost = await Post.findById(postId).populate(
-      "comments.user",
+      "comments.user comments.replies.user",
       "username profilePicture"
     );
 
@@ -140,7 +142,6 @@ export const deleteComment = async (req, res, next) => {
       comments: updatedPost.comments,
     });
   } catch (error) {
-    console.error("DELETE COMMENT ERROR:", error);
     next(error);
   }
 };
@@ -153,9 +154,10 @@ export const addReply = async (req, res, next) => {
 
   try {
     const { postId, commentId } = req.params;
+    if (!isValidObjectId(postId) || !isValidObjectId(commentId)) return res.status(400).json({ message: "Invalid post or comment ID" });
     const { text } = req.body;
 
-    if (!text || !text.trim()) {
+    if (typeof text !== "string" || !text.trim() || text.length > 500) {
       return res.status(400).json({
         message: "Reply text is required",
       });
@@ -168,6 +170,7 @@ export const addReply = async (req, res, next) => {
         message: "Post not found",
       });
     }
+    if (!await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
 
     const comment = post.comments.id(commentId);
 
@@ -187,7 +190,7 @@ export const addReply = async (req, res, next) => {
 
     // Create notification for comment owner
     if (comment.user.toString() !== req.user._id.toString()) {
-      await Notification.create({
+      await publishNotification({
         receiver: comment.user,
         sender: req.user._id,
         type: "comment",
@@ -196,16 +199,30 @@ export const addReply = async (req, res, next) => {
       });
     }
 
-    res.status(201).json({
-      message: "Reply added successfully",
-      replies: comment.replies,
-    });
+    await post.populate("comments.user comments.replies.user", "username profilePicture");
+    res.status(201).json({ message: "Reply added successfully", comments: post.comments });
 
   } catch (error) {
 
-    console.error("ADD REPLY ERROR:", error);
 
     next(error);
 
   }
+};
+
+export const deleteReply = async (req, res, next) => {
+  try {
+    const { postId, commentId, replyId } = req.params;
+    if (![postId, commentId, replyId].every(isValidObjectId)) return res.status(400).json({ message: "Invalid resource identifier" });
+    const post = await Post.findById(postId);
+    if (!post || !await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
+    const comment = post.comments.id(commentId);
+    const reply = comment?.replies.id(replyId);
+    if (!reply) return res.status(404).json({ message: "Reply not found" });
+    if (reply.user.toString() !== req.user._id.toString()) return res.status(403).json({ message: "You can only delete your own replies" });
+    reply.deleteOne();
+    await post.save();
+    await post.populate("comments.user comments.replies.user", "username profilePicture");
+    res.json({ message: "Reply deleted", comments: post.comments });
+  } catch (error) { next(error); }
 };
