@@ -34,7 +34,7 @@ const authMiddleware = async (req, res, next) => {
     let decoded;
 
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET);
+      decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
     } catch (error) {
       if (
         error.name === "TokenExpiredError" ||
@@ -66,11 +66,14 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
+    if ((decoded.tokenVersion ?? 0) !== user.tokenVersion) {
+      return res.status(401).json({ success: false, message: "Session expired. Please sign in again." });
+    }
+
     req.user = user;
 
     next();
   } catch (error) {
-    console.error("AUTHENTICATION MIDDLEWARE ERROR:", error);
     next(error);
   }
 };
