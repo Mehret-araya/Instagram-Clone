@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
@@ -10,30 +10,57 @@ const Explore = () => {
   const [posts, setPosts] = useState([]);
   const [hashtagPosts, setHashtagPosts] = useState([]);
   const [recentSearches, setRecentSearches] = useState([]);
+  const [suggestedUsers, setSuggestedUsers] = useState([]);
+  const [popularPosts, setPopularPosts] = useState([]);
+  const [trending, setTrending] = useState([]);
   const [loading, setLoading] = useState(false);
+  const searchTimer = useRef(null);
+  const searchRequest = useRef(null);
 
   // Load recent searches when Explore opens
   useEffect(() => {
-    fetchRecentSearches();
+    let active = true;
+    Promise.all([api.get("/search/recent"), api.get("/explore/users"), api.get("/explore/popular"), api.get("/explore/hashtags")]).then(([recent, usersResponse, popular, hashtags]) => {
+      if (!active) return;
+      setRecentSearches(recent.data.recentSearches || []);
+      setSuggestedUsers(usersResponse.data.users || []);
+      setPopularPosts(popular.data.posts || []);
+      setTrending(hashtags.data.hashtags || []);
+    }).catch(() => {}).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
-  const fetchRecentSearches = async () => {
-    try {
-      const response = await api.get("/search/recent");
+  useEffect(() => () => {
+    window.clearTimeout(searchTimer.current);
+    searchRequest.current?.abort();
+  }, []);
 
-      setRecentSearches(
-        response.data.recentSearches || []
-      );
+  const runSearch = async (value) => {
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
+    try {
+      setLoading(true);
+      const config = { params: { q: value }, signal: controller.signal };
+      const [userResponse, postResponse, hashtagResponse] = await Promise.all([
+        api.get("/search/users", config), api.get("/search/posts", config), api.get("/search/hashtags", config),
+      ]);
+      setUsers(userResponse.data.users || []);
+      setPosts(postResponse.data.posts || []);
+      setHashtagPosts(hashtagResponse.data.posts || []);
     } catch (error) {
-      console.error(
-        "Recent searches error:",
-        error.response?.data || error.message
-      );
+      if (error.code !== "ERR_CANCELED") {
+        setUsers([]); setPosts([]); setHashtagPosts([]);
+      }
+    } finally {
+      if (searchRequest.current === controller) setLoading(false);
     }
   };
 
   // Search users, posts and hashtags
-  const handleSearch = async (e) => {
+  const handleSearch = (e) => {
     const value = e.target.value;
 
     setSearch(value);
@@ -42,67 +69,12 @@ const Explore = () => {
       setUsers([]);
       setPosts([]);
       setHashtagPosts([]);
+      window.clearTimeout(searchTimer.current);
+      searchRequest.current?.abort();
       return;
     }
-
-    try {
-      setLoading(true);
-
-      // Search users
-      const response = await api.get(
-        `/search/users?q=${value}`
-      );
-
-      console.log(
-        "Search response:",
-        response.data
-      );
-
-      setUsers(
-        response.data.users || []
-      );
-
-      // Search posts
-      const postResponse = await api.get(
-        `/search/posts?q=${value}`
-      );
-
-      console.log(
-        "Post search response:",
-        postResponse.data
-      );
-
-      setPosts(
-        postResponse.data.posts || []
-      );
-
-      // Search hashtags
-      const hashtagResponse = await api.get(
-        `/search/hashtags?q=${value}`
-      );
-
-      console.log(
-        "Hashtag search response:",
-        hashtagResponse.data
-      );
-
-      setHashtagPosts(
-        hashtagResponse.data.posts || []
-      );
-
-    } catch (error) {
-      console.error(
-        "Search error:",
-        error.response?.data || error.message
-      );
-
-      setUsers([]);
-      setPosts([]);
-      setHashtagPosts([]);
-
-    } finally {
-      setLoading(false);
-    }
+    window.clearTimeout(searchTimer.current);
+    searchTimer.current = window.setTimeout(() => runSearch(value), 250);
   };
 
   // Save search when user presses Enter
@@ -129,66 +101,15 @@ const Explore = () => {
         response.data.recentSearches || []
       );
 
-      console.log(
-        "Search saved:",
-        response.data
-      );
 
-    } catch (error) {
-      console.error(
-        "Save recent search error:",
-        error.response?.data || error.message
-      );
-    }
+    } catch { setLoading(false); }
   };
 
   // Search again when clicking a recent search
   const handleRecentSearchClick = async (item) => {
     setSearch(item);
-
-    try {
-      setLoading(true);
-
-      // Search users
-      const response = await api.get(
-        `/search/users?q=${item}`
-      );
-
-      setUsers(
-        response.data.users || []
-      );
-
-      // Search posts
-      const postResponse = await api.get(
-        `/search/posts?q=${item}`
-      );
-
-      setPosts(
-        postResponse.data.posts || []
-      );
-
-      // Search hashtags
-      const hashtagResponse = await api.get(
-        `/search/hashtags?q=${item}`
-      );
-
-      setHashtagPosts(
-        hashtagResponse.data.posts || []
-      );
-
-    } catch (error) {
-      console.error(
-        "Recent search error:",
-        error.response?.data || error.message
-      );
-
-      setUsers([]);
-      setPosts([]);
-      setHashtagPosts([]);
-
-    } finally {
-      setLoading(false);
-    }
+    window.clearTimeout(searchTimer.current);
+    await runSearch(item);
   };
 
   return (
@@ -242,6 +163,10 @@ const Explore = () => {
           ))}
         </div>
       )}
+
+      {!search && trending.length > 0 && <section><h2>Trending hashtags</h2><div className="trend-tags">{trending.map((tag) => <button type="button" key={tag._id} onClick={() => { setSearch(`#${tag._id}`); runSearch(tag._id); }}>#{tag._id} <small>{tag.count}</small></button>)}</div></section>}
+      {!search && suggestedUsers.length > 0 && <section><h2>Suggested for you</h2><div className="suggested-grid">{suggestedUsers.map((user) => <button type="button" key={user._id} onClick={() => navigate(`/profile/${user._id}`)}><strong>@{user.username}</strong><span>{user.bio || (user.isPrivate ? "Private account" : "Discover their posts")}</span></button>)}</div></section>}
+      {!search && popularPosts.length > 0 && <section><h2>Popular posts</h2><div className="saved-grid">{popularPosts.map((post) => { const image = post.images?.[0] || post.image; return image?.url ? <button type="button" key={post._id} onClick={() => navigate(`/post/${post._id}`)}><img src={image.url} alt="Popular post" loading="lazy" /></button> : null; })}</div></section>}
 
       {loading && (
         <p>Searching...</p>
@@ -316,20 +241,10 @@ const Explore = () => {
                 borderRadius: "10px",
                 marginBottom: "20px",
                 overflow: "hidden",
-                backgroundColor: "#fff",
+                backgroundColor: "var(--surface)",
               }}
             >
-              {post.image?.url && (
-                <img
-                  src={post.image.url}
-                  alt="Post"
-                  style={{
-                    width: "100%",
-                    maxHeight: "500px",
-                    objectFit: "cover",
-                  }}
-                />
-              )}
+              {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => <img key={image.public_id || image.url} src={image.url} alt={`Post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />)}
 
               <div
                 style={{
@@ -363,20 +278,10 @@ const Explore = () => {
                 borderRadius: "10px",
                 marginBottom: "20px",
                 overflow: "hidden",
-                backgroundColor: "#fff",
+                backgroundColor: "var(--surface)",
               }}
             >
-              {post.image?.url && (
-                <img
-                  src={post.image.url}
-                  alt="Hashtag post"
-                  style={{
-                    width: "100%",
-                    maxHeight: "500px",
-                    objectFit: "cover",
-                  }}
-                />
-              )}
+              {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => <img key={image.public_id || image.url} src={image.url} alt={`Hashtag post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />)}
 
               <div
                 style={{
