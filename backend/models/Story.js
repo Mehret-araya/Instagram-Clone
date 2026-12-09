@@ -19,6 +19,7 @@ const storySchema = new mongoose.Schema(
             required:true
         }
     },
+    mediaType: { type: String, enum: ["image", "video"], default: "image" },
 
     viewers:[
         {
@@ -43,6 +44,7 @@ storySchema.index(
     { expiresAt:1 },
     { expireAfterSeconds:0 }
 );
+storySchema.index({ expiresAt: 1, createdAt: -1 });
 
 
 const Story = mongoose.model(
