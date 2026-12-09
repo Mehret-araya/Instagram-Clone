@@ -3,6 +3,10 @@ import authMiddleware from "../middleware/authMiddleware.js";
 import {
   followUser,
   unfollowUser,
+  listFollowRequests,
+  respondFollowRequest,
+  blockUser,
+  unblockUser,
 } from "../controllers/followController.js";
 
 const router = express.Router();
@@ -12,5 +16,9 @@ router.post("/:id", authMiddleware, followUser);
 
 // Unfollow a user
 router.delete("/:id", authMiddleware, unfollowUser);
+router.get("/requests", authMiddleware, listFollowRequests);
+router.post("/requests/:id", authMiddleware, respondFollowRequest);
+router.post("/block/:id", authMiddleware, blockUser);
+router.delete("/block/:id", authMiddleware, unblockUser);
 
 export default router;
