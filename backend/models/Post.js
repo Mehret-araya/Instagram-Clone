@@ -21,6 +21,10 @@ const postSchema = new mongoose.Schema(
             required:true
         }
     },
+    images: [{
+        url: { type: String, required: true },
+        public_id: { type: String, required: true },
+    }],
 
 
     caption:{
@@ -50,7 +54,9 @@ const postSchema = new mongoose.Schema(
         },
 
         text:{
-            type:String
+            type:String,
+            required:true,
+            maxlength:500
         },
 
         replies:[
@@ -61,7 +67,9 @@ const postSchema = new mongoose.Schema(
                 },
 
                 text:{
-                    type:String
+                    type:String,
+                    required:true,
+                    maxlength:500
                 },
 
                 createdAt:{
@@ -79,6 +87,9 @@ const postSchema = new mongoose.Schema(
 {
     timestamps:true
 });
+
+postSchema.index({ user: 1, createdAt: -1 });
+postSchema.index({ hashtags: 1, createdAt: -1 });
 
 
 const Post = mongoose.model(
