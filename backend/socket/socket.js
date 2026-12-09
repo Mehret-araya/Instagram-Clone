@@ -1,15 +1,28 @@
 import { Server } from "socket.io";
 import Message from "../models/Message.js";
-import Notification from "../models/Notification.js";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { publishNotification } from "../utils/notifications.js";
+import { canViewAccount } from "../utils/access.js";
 
 let io;
+
+const notifyConversationContacts = async (userId, event) => {
+    const blocked = await User.findById(userId).select("blockedUsers");
+    if (!blocked) return;
+    const [asSender, asReceiver] = await Promise.all([
+        Message.distinct("receiver", { sender: userId }),
+        Message.distinct("sender", { receiver: userId }),
+    ]);
+    const blockedIds = blocked.blockedUsers.map((id) => id.toString());
+    const contacts = await User.find({ _id: { $in: [...asSender, ...asReceiver], $nin: blockedIds }, blockedUsers: { $ne: userId } }).select("_id");
+    for (const contact of contacts) io.to(contact._id.toString()).emit(event, { userId: userId.toString() });
+};
 
 export const initSocket = (server) => {
     io = new Server(server, {
         cors: {
-            origin: process.env.CLIENT_URL,
+            origin: (process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean),
             methods: ["GET", "POST"],
         },
     });
@@ -31,7 +44,8 @@ export const initSocket = (server) => {
 
             const decoded = jwt.verify(
                 token,
-                process.env.JWT_SECRET
+                process.env.JWT_SECRET,
+                { algorithms: ["HS256"] }
             );
 
             if (!decoded || !decoded.id) {
@@ -40,21 +54,24 @@ export const initSocket = (server) => {
 
             const user = await User.findById(
                 decoded.id
-            ).select("_id username");
+            ).select("_id username blockedUsers tokenVersion");
 
             if (!user) {
                 return next(new Error("User not found"));
             }
+            if ((decoded.tokenVersion ?? 0) !== user.tokenVersion) return next(new Error("Session expired"));
 
             socket.user = user;
             next();
-        } catch (error) {
+        } catch {
             next(new Error("Invalid or expired token"));
         }
     });
 
     io.on("connection", (socket) => {
-        console.log("User connected:", socket.id);
+        const messageEvents = [];
+        const typingEvents = [];
+        const typingTimers = new Map();
 
         // Join the authenticated user's personal room.
         socket.on("join", async () => {
@@ -69,19 +86,24 @@ export const initSocket = (server) => {
 
                 await socket.join(userId);
 
-                console.log("User joined personal room:", userId);
 
                 if (!wasOnline) {
-                    io.emit("userOnline", { userId });
+                    await notifyConversationContacts(userId, "userOnline");
                 }
-            } catch (error) {
-                console.error("SOCKET JOIN ERROR:", error.message);
+            } catch {
             }
         });
 
         // Send a real-time message.
         socket.on("sendMessage", async (data) => {
             try {
+                const now = Date.now();
+                while (messageEvents.length && now - messageEvents[0] > 60_000) messageEvents.shift();
+                if (messageEvents.length >= 20) {
+                    socket.emit("messageError", { message: "Message rate limit reached. Please slow down." });
+                    return;
+                }
+                messageEvents.push(now);
                 if (
                     !data ||
                     typeof data !== "object" ||
@@ -138,12 +160,21 @@ export const initSocket = (server) => {
 
                 const recipient = await User.findById(
                     receiverId
-                ).select("_id");
+                ).select("_id blockedUsers followers isPrivate");
 
                 if (!recipient) {
                     socket.emit("messageError", {
                         message: "Message recipient not found",
                     });
+                    return;
+                }
+
+                if (
+                    recipient.blockedUsers.some((id) => id.equals(sender)) ||
+                    socket.user.blockedUsers.some((id) => id.toString() === receiverId) ||
+                    (recipient.isPrivate && !recipient.followers.some((id) => id.equals(sender)) )
+                ) {
+                    socket.emit("messageError", { message: "You cannot message this account" });
                     return;
                 }
 
@@ -155,7 +186,7 @@ export const initSocket = (server) => {
                 });
 
                 // Create the existing message notification.
-                await Notification.create({
+                await publishNotification({
                     receiver: recipient._id,
                     sender,
                     type: "message",
@@ -167,12 +198,8 @@ export const initSocket = (server) => {
                     "receiveMessage",
                     message
                 );
-            } catch (error) {
-                console.error(
-                    "SOCKET SEND MESSAGE ERROR:",
-                    error.message
-                );
-
+                io.to(sender.toString()).emit("messageSent", message);
+            } catch {
                 socket.emit("messageError", {
                     message: "Unable to send message. Please try again.",
                 });
@@ -180,7 +207,7 @@ export const initSocket = (server) => {
         });
 
         // Notify all recipient tabs when the sender is typing.
-        socket.on("typing", (data) => {
+        socket.on("typing", async (data) => {
             const receiverId = data?.receiverId;
 
             if (
@@ -196,14 +223,28 @@ export const initSocket = (server) => {
             if (normalizedReceiverId === senderId) {
                 return;
             }
+
+            const now = Date.now();
+            while (typingEvents.length && now - typingEvents[0] > 10_000) typingEvents.shift();
+            if (typingEvents.length >= 30) return;
+            typingEvents.push(now);
+            try {
+                const recipient = await User.findById(normalizedReceiverId).select("isPrivate followers blockedUsers");
+                if (!recipient || !canViewAccount(socket.user, recipient)) return;
+            } catch { return; }
 
             socket.to(normalizedReceiverId).emit("userTyping", {
                 senderId,
             });
+            clearTimeout(typingTimers.get(normalizedReceiverId));
+            typingTimers.set(normalizedReceiverId, setTimeout(() => {
+                socket.to(normalizedReceiverId).emit("userStoppedTyping", { senderId });
+                typingTimers.delete(normalizedReceiverId);
+            }, 3500));
         });
 
         // Notify all recipient tabs when typing stops.
-        socket.on("stopTyping", (data) => {
+        socket.on("stopTyping", async (data) => {
             const receiverId = data?.receiverId;
 
             if (
@@ -220,13 +261,33 @@ export const initSocket = (server) => {
                 return;
             }
 
+            try {
+                const recipient = await User.findById(normalizedReceiverId).select("isPrivate followers blockedUsers");
+                if (!recipient || !canViewAccount(socket.user, recipient)) return;
+            } catch { return; }
+
             socket.to(normalizedReceiverId).emit("userStoppedTyping", {
                 senderId,
             });
+            clearTimeout(typingTimers.get(normalizedReceiverId));
+            typingTimers.delete(normalizedReceiverId);
+        });
+
+        socket.on("markRead", async (data) => {
+            const senderId = data?.senderId;
+            if (typeof senderId !== "string" || !/^[a-f\d]{24}$/i.test(senderId) || senderId === socket.user._id.toString()) return;
+            try {
+                const sender = await User.findById(senderId).select("isPrivate followers blockedUsers");
+                if (!sender || !canViewAccount(socket.user, sender)) return;
+                await Message.updateMany({ sender: senderId, receiver: socket.user._id, isRead: false }, { $set: { isRead: true } });
+                io.to(senderId.toLowerCase()).emit("messagesRead", { readerId: socket.user._id.toString() });
+            } catch {
+            }
         });
 
         // Mark the user offline only after their last connection disconnects.
         socket.on("disconnect", async () => {
+            for (const timer of typingTimers.values()) clearTimeout(timer);
             try {
                 const userId = socket.user._id.toString();
 
@@ -236,14 +297,9 @@ export const initSocket = (server) => {
                     .fetchSockets();
 
                 if (remainingSockets.length === 0) {
-                    console.log("User offline:", userId);
-                    io.emit("userOffline", { userId });
+                    await notifyConversationContacts(userId, "userOffline");
                 }
-            } catch (error) {
-                console.error(
-                    "SOCKET DISCONNECT ERROR:",
-                    error.message
-                );
+            } catch {
             }
         });
     });
