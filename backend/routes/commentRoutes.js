@@ -3,8 +3,10 @@ import authMiddleware from "../middleware/authMiddleware.js";
 
 import {
   addComment,
+  editComment,
   deleteComment,
   addReply,
+  editReply,
   deleteReply,
 } from "../controllers/commentController.js";
 
@@ -18,6 +20,7 @@ router.post(
 );
 
 router.delete("/:postId/:commentId/replies/:replyId", authMiddleware, deleteReply);
+router.put("/:postId/:commentId/replies/:replyId", authMiddleware, editReply);
 
 // Delete Comment
 router.delete(
@@ -25,6 +28,8 @@ router.delete(
   authMiddleware,
   deleteComment
 );
+
+router.put("/:postId/:commentId", authMiddleware, editComment);
 
 // Add Reply
 router.post(

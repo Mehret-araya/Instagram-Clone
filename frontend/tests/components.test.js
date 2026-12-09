@@ -17,6 +17,9 @@ let api;
 let fetchFeedPage;
 let AuthProvider;
 let followService;
+let PostDetail;
+let SavedPosts;
+let postValidation;
 
 test("load frontend pages through the Vite React pipeline", async (t) => {
   vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
@@ -26,6 +29,9 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   ({ default: Profile } = await vite.ssrLoadModule("/src/pages/Profile.jsx"));
   ({ default: EditProfile } = await vite.ssrLoadModule("/src/pages/EditProfile.jsx"));
   ({ default: Notifications } = await vite.ssrLoadModule("/src/pages/Notifications.jsx"));
+  ({ default: PostDetail } = await vite.ssrLoadModule("/src/pages/PostDetail.jsx"));
+  ({ default: SavedPosts } = await vite.ssrLoadModule("/src/pages/SavedPosts.jsx"));
+  postValidation = await vite.ssrLoadModule("/src/utils/postValidation.js");
   ({ default: ProtectedRoute } = await vite.ssrLoadModule("/src/routes/ProtectedRoute.jsx"));
   ({ AuthContext } = await vite.ssrLoadModule("/src/context/AuthContextValue.js"));
   ({ default: api, fetchFeedPage } = await vite.ssrLoadModule("/src/services/api.js"));
@@ -36,11 +42,23 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   assert.equal(typeof Profile, "function");
   assert.equal(typeof EditProfile, "function");
   assert.equal(typeof Notifications, "function");
+  assert.equal(typeof PostDetail, "function");
+  assert.equal(typeof SavedPosts, "function");
+});
+
+test("post upload validation enforces type, size, and image count", () => {
+  const valid = { type: "image/webp", size: 1024, name: "image.webp" };
+  assert.equal(postValidation.validatePostImages([valid]), "");
+  assert.match(postValidation.validatePostImages([{ ...valid, type: "image/gif" }]), /JPEG, PNG, or WebP/);
+  assert.match(postValidation.validatePostImages([{ ...valid, size: postValidation.MAX_POST_IMAGE_BYTES + 1 }]), /5 MB/);
+  assert.match(postValidation.validatePostImages(Array(11).fill(valid)), /at most 10/);
+  assert.match(postValidation.validatePostHashtags("valid, bad-tag"), /letters, numbers/);
 });
 
 test("create post page renders multi-image and hashtag controls", () => {
   const html = renderToString(React.createElement(MemoryRouter, null, React.createElement(CreatePost)));
-  assert.match(html, /Select up to 10 images/);
+  assert.match(html, /Select up to/);
+  assert.match(html, /images; JPEG, PNG, or WebP/);
   assert.match(html, /multiple=""/);
   assert.match(html, /Hashtags/);
   assert.match(html, /Caption/);
@@ -130,6 +148,15 @@ test("profile and edit profile render inside the existing router and auth contex
     React.createElement(AuthContext.Provider, { value: { user: { id: "viewer-1" }, setUser() {} } }, React.createElement(EditProfile))
   ));
   assert.match(editProfile, /Loading settings/);
+});
+
+test("post detail and saved posts render loading states in the existing router", () => {
+  const detail = renderToString(React.createElement(MemoryRouter, { initialEntries: ["/post/post-1"] },
+    React.createElement(Routes, null, React.createElement(Route, { path: "/post/:id", element: React.createElement(AuthContext.Provider, { value: { user: { id: "user-1" } } }, React.createElement(PostDetail)) }))
+  ));
+  assert.match(detail, /Loading post/);
+  const saved = renderToString(React.createElement(MemoryRouter, null, React.createElement(SavedPosts)));
+  assert.match(saved, /Loading saved posts/);
 });
 
 test("follow service supports follow, unfollow, and cancelling a request", async (t) => {

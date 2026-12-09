@@ -45,7 +45,7 @@ export const likePost = async (req, res, next) => {
         type: "like",
         post: post._id,
         message: "Someone liked your post",
-      });
+      }).catch(() => {});
     }
 
     res.status(200).json({

@@ -13,7 +13,7 @@ export const addComment = async (req, res, next) => {
   try {
     const text = req.body?.text;
 
-    if (typeof text !== "string" || !text.trim()) {
+    if (typeof text !== "string" || !text.trim() || text.trim().length > 500) {
       return res.status(400).json({
         message: "Comment text is required",
       });
@@ -51,7 +51,7 @@ export const addComment = async (req, res, next) => {
         type: "comment",
         post: post._id,
         message: "Someone commented on your post",
-      });
+      }).catch(() => {});
     }
 
     res.status(201).json({
@@ -61,6 +61,24 @@ export const addComment = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+export const editComment = async (req, res, next) => {
+  try {
+    const { postId, commentId } = req.params;
+    const text = req.body?.text;
+    if (![postId, commentId].every(isValidObjectId)) return res.status(400).json({ message: "Invalid post or comment ID" });
+    if (typeof text !== "string" || !text.trim() || text.trim().length > 500) return res.status(400).json({ message: "Comment text must be between 1 and 500 characters" });
+    const post = await Post.findById(postId);
+    if (!post || !await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
+    const comment = post.comments.id(commentId);
+    if (!comment) return res.status(404).json({ message: "Comment not found" });
+    if (comment.user?.toString() !== req.user._id.toString()) return res.status(403).json({ message: "You can only edit your own comments" });
+    comment.text = text.trim();
+    await post.save();
+    await post.populate("comments.user comments.replies.user", "username profilePicture");
+    return res.json({ message: "Comment updated", comments: post.comments });
+  } catch (error) { next(error); }
 };
 
 
@@ -196,7 +214,7 @@ export const addReply = async (req, res, next) => {
         type: "comment",
         post: post._id,
         message: "Someone replied to your comment",
-      });
+      }).catch(() => {});
     }
 
     await post.populate("comments.user comments.replies.user", "username profilePicture");
@@ -208,6 +226,24 @@ export const addReply = async (req, res, next) => {
     next(error);
 
   }
+};
+
+export const editReply = async (req, res, next) => {
+  try {
+    const { postId, commentId, replyId } = req.params;
+    const text = req.body?.text;
+    if (![postId, commentId, replyId].every(isValidObjectId)) return res.status(400).json({ message: "Invalid resource identifier" });
+    if (typeof text !== "string" || !text.trim() || text.trim().length > 500) return res.status(400).json({ message: "Reply text must be between 1 and 500 characters" });
+    const post = await Post.findById(postId);
+    if (!post || !await canViewPost(req.user, post)) return res.status(404).json({ message: "Post not found" });
+    const reply = post.comments.id(commentId)?.replies.id(replyId);
+    if (!reply) return res.status(404).json({ message: "Reply not found" });
+    if (reply.user?.toString() !== req.user._id.toString()) return res.status(403).json({ message: "You can only edit your own replies" });
+    reply.text = text.trim();
+    await post.save();
+    await post.populate("comments.user comments.replies.user", "username profilePicture");
+    return res.json({ message: "Reply updated", comments: post.comments });
+  } catch (error) { next(error); }
 };
 
 export const deleteReply = async (req, res, next) => {

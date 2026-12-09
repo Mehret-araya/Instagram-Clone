@@ -3,6 +3,7 @@ import authMiddleware from "../middleware/authMiddleware.js";
 
 import {
   getSavedPosts,
+  getSavedPostStatus,
   savePost,
   unsavePost,
 } from "../controllers/savedController.js";
@@ -10,6 +11,7 @@ import {
 const router = express.Router();
 
 router.get("/", authMiddleware, getSavedPosts);
+router.get("/status/:postId", authMiddleware, getSavedPostStatus);
 
 // Save post
 router.post(
