@@ -85,6 +85,22 @@ a { color: inherit; }
 .post-detail article { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .post-detail header, .post-detail article > p { padding: 14px; }
 .post-detail img { display: block; width: 100%; max-height: 75vh; object-fit: contain; background: #111; }
+.detail-actions { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.detail-actions button, .detail-comment button, .detail-comment form button, .detail-edit button { border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; background: var(--surface); color: inherit; }
+.detail-comments { padding: 0 14px 14px; }
+.detail-comments h2 { font-size: 17px; }
+.detail-comment { padding: 9px 0; border-top: 1px solid var(--line); }
+.detail-comment > p, .detail-reply p { margin: 4px 0 8px; }
+.detail-comment > span, .detail-reply > span { display: inline-flex; gap: 5px; margin-right: 8px; }
+.detail-comment button, .detail-reply button { margin: 0 4px 5px 0; padding: 4px 8px; font-size: 12px; }
+.detail-reply { margin: 4px 0 4px 18px; padding-left: 10px; border-left: 2px solid var(--line); }
+.detail-comment form, .detail-comments > form { display: flex; gap: 7px; margin: 8px 0; }
+.detail-comment form input, .detail-comments > form input, .detail-edit input, .detail-edit textarea { flex: 1; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: inherit; }
+.detail-edit { display: grid; gap: 8px; padding: 14px; }
+.detail-edit textarea { resize: vertical; }
+.saved-card { position: relative; min-width: 0; }
+.saved-card > a { display: block; }
+.saved-card button { position: absolute; right: 6px; bottom: 6px; border-radius: 6px; padding: 6px 9px; border: 1px solid #fff8; color: white; background: #111b; }
 .saved-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .saved-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .reply-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; color: var(--muted); font-size: 14px; }
