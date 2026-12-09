@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useCallback, useContext, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import api from "../services/api";
+import { AuthContext } from "../context/AuthContextValue";
 
 import {
   followUser,
@@ -10,25 +11,21 @@ import {
 
 const Profile = () => {
   const { id } = useParams();
+  const { user: currentUser } = useContext(AuthContext);
+  const navigate = useNavigate();
 
   const [user, setUser] = useState(null);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  useEffect(() => {
-    fetchProfile();
-  }, [id]);
-
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
       const response = await api.get(
-        `/users/profile/${id}`
-      );
-
-      console.log(
-        "Profile response:",
-        response.data
+        `/users/profile/${id}?page=1&limit=30`
       );
 
       setUser(response.data.user);
@@ -37,29 +34,21 @@ const Profile = () => {
         response.data.user.posts || []
       );
 
-      const currentUserId =
-        localStorage.getItem("userId");
+      setIsFollowing(Boolean(response.data.user.isFollowing));
+      setHasMore(Boolean(response.data.user.hasMore));
+      setPage(1);
 
-      const alreadyFollowing =
-        response.data.user.followers?.some(
-          (follower) =>
-            follower.toString() === currentUserId
-        );
-
-      setIsFollowing(
-        alreadyFollowing || false
-      );
-
-    } catch (error) {
-      console.error(
-        "Profile error:",
-        error.response?.data ||
-          error.message
-      );
-    } finally {
+    } catch { setUser(null); }
+    finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) fetchProfile(); });
+    return () => { active = false; };
+  }, [fetchProfile]);
 
   const handleFollow = async () => {
     try {
@@ -72,12 +61,26 @@ const Profile = () => {
       await fetchProfile();
 
     } catch (error) {
-      console.error(
-        "Follow error:",
-        error.response?.data ||
-          error.message
-      );
+      window.alert(error.response?.data?.message || "Could not update follow status.");
     }
+  };
+
+  const handleBlock = async () => {
+    if (!window.confirm(`Block @${user.username}?`)) return;
+    try { await api.post(`/follow/block/${id}`); navigate("/"); }
+    catch (error) { window.alert(error.response?.data?.message || "Could not block account."); }
+  };
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { data } = await api.get(`/users/profile/${id}?page=${page + 1}&limit=30`);
+      setPosts((items) => [...items, ...(data.user.posts || [])]);
+      setPage((value) => value + 1);
+      setHasMore(Boolean(data.user.hasMore));
+    } catch { window.alert("Could not load more posts."); }
+    finally { setLoadingMore(false); }
   };
 
   if (loading) {
@@ -87,6 +90,8 @@ const Profile = () => {
   if (!user) {
     return <p>User not found</p>;
   }
+
+  const isOwnProfile = (currentUser?._id || currentUser?.id) === id;
 
   return (
     <div
@@ -104,7 +109,7 @@ const Profile = () => {
         {user.bio || "No bio yet"}
       </p>
 
-      <button
+      {!isOwnProfile && <button
         onClick={handleFollow}
         style={{
           padding: "8px 20px",
@@ -112,21 +117,18 @@ const Profile = () => {
           cursor: "pointer",
         }}
       >
-        {isFollowing
-          ? "Unfollow"
-          : "Follow"}
-      </button>
+        {isFollowing ? "Unfollow" : user.isRequested ? "Requested" : "Follow"}
+      </button>}
+      {!isOwnProfile && <button type="button" onClick={handleBlock}>Block</button>}
+      {isOwnProfile && <button onClick={() => navigate("/edit-profile")}>Edit profile</button>}
+      {user.isPrivate && !isFollowing && !isOwnProfile && <p>This account is private. Follow to see their posts.</p>}
 
       <div>
-        <span>
-          Followers: {user.followers || 0}
-        </span>
+        <Link to={`/profile/${id}/followers`}>Followers: {Array.isArray(user.followers) ? user.followers.length : user.followers || 0}</Link>
 
         {"   "}
 
-        <span>
-          Following: {user.following || 0}
-        </span>
+        <Link to={`/profile/${id}/following`}>Following: {Array.isArray(user.following) ? user.following.length : user.following || 0}</Link>
 
         {"   "}
 
@@ -143,7 +145,7 @@ const Profile = () => {
         Posts
       </h2>
 
-      {posts.length === 0 ? (
+      {user.isPrivate && !isFollowing && !isOwnProfile ? null : posts.length === 0 ? (
         <p>No posts yet.</p>
       ) : (
         <div
@@ -156,21 +158,12 @@ const Profile = () => {
         >
           {posts.map((post) => (
             <div key={post._id}>
-              {post.image?.url && (
-                <img
-                  src={post.image.url}
-                  alt="Post"
-                  style={{
-                    width: "100%",
-                    height: "180px",
-                    objectFit: "cover",
-                  }}
-                />
-              )}
+              {(post.images?.length ? post.images : [post.image]).filter(Boolean).slice(0, 1).map((image) => <img key={image.public_id || image.url} src={image.url} alt="Post" style={{ width: "100%", height: "180px", objectFit: "cover" }} loading="lazy" />)}
             </div>
           ))}
         </div>
       )}
+      {hasMore && <button type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading…" : "Load more posts"}</button>}
     </div>
   );
 };
