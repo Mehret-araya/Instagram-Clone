@@ -1,7 +1,8 @@
 import Post from "../models/Post.js";
 import cloudinary from "../config/cloudinary.js";
 import User from "../models/User.js";
-import { canViewAccount } from "../utils/access.js";
+import { canViewAccount, getVisibleAccountIds } from "../utils/access.js";
+import { buildFeedFilter, encodeFeedCursor, parseFeedPagination } from "../utils/feedPagination.js";
 
 // Create Post
 export const createPost = async (req, res, next) => {
@@ -123,26 +124,23 @@ export const createPost = async (req, res, next) => {
 // Get All Posts
 export const getAllPosts = async (req, res, next) => {
   try {
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 10, 1), 30);
-    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
-    const viewer = await User.findById(req.user._id).select("following blockedUsers");
-    const blockedIds = (viewer?.blockedUsers || []).map((id) => id.toString());
-    const followIds = (viewer?.following || []).map((id) => id.toString()).filter((id) => !blockedIds.includes(id));
-    const allowedUsers = await User.find({
-      _id: { $in: [...followIds, req.user._id], $nin: blockedIds },
-      blockedUsers: { $ne: req.user._id },
-      $or: [{ isPrivate: false }, { _id: { $in: [...followIds, req.user._id] } }],
-    }).select("_id");
-    const userIds = allowedUsers.map((account) => account._id);
-    const posts = await Post.find({ user: { $in: userIds } })
+    const pagination = parseFeedPagination(req.query);
+    if (pagination.error) return res.status(400).json({ message: pagination.error });
+
+    // The shared visibility query includes the viewer, accepted follows, and public accounts,
+    // while removing accounts blocked in either direction.
+    const userIds = await getVisibleAccountIds(req.user);
+    const query = buildFeedFilter(userIds, pagination.cursor);
+    const fetchedPosts = await Post.find(query)
       .populate("user", "username profilePicture")
       .populate("comments.user", "username profilePicture")
       .populate("comments.replies.user", "username profilePicture")
       .sort({ createdAt: -1, _id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
-    const total = await Post.countDocuments({ user: { $in: userIds } });
-    res.status(200).json({ posts, page, limit, total, hasMore: page * limit < total });
+      .limit(pagination.limit + 1);
+    const hasMore = fetchedPosts.length > pagination.limit;
+    const posts = fetchedPosts.slice(0, pagination.limit);
+    const nextCursor = hasMore && posts.length ? encodeFeedCursor(posts[posts.length - 1]) : null;
+    res.status(200).json({ posts, limit: pagination.limit, hasMore, nextCursor });
 
   }
 
