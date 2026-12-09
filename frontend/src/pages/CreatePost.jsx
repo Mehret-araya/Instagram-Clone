@@ -1,33 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
 const CreatePost = () => {
-  const [image, setImage] = useState(null);
+  const [images, setImages] = useState([]);
   const [caption, setCaption] = useState("");
-  const [preview, setPreview] = useState("");
+  const [hashtags, setHashtags] = useState("");
+  const [previews, setPreviews] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (!image) {
-      setPreview("");
-      return;
-    }
-
-    const objectUrl = URL.createObjectURL(image);
-    setPreview(objectUrl);
-
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [image]);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    console.log("Create Post button clicked");
 
-    if (!image) {
+    if (!images.length) {
       alert("Please select an image.");
       return;
     }
@@ -36,24 +24,18 @@ const CreatePost = () => {
       setLoading(true);
 
       const formData = new FormData();
-      formData.append("image", image);
+      images.forEach((image) => formData.append("images", image));
       formData.append("caption", caption);
+      formData.append("hashtags", hashtags);
 
-      const response = await api.post("/posts", formData);
+      await api.post("/posts", formData);
 
-      console.log(response.data);
 
       alert("Post created successfully!");
 
       navigate("/");
     } 
     catch (error) {
-
-  console.error("Axios Error:", error);
-
-  console.log("Status:", error.response?.status);
-
-  console.log("Response:", error.response?.data);
 
   alert(
     error.response?.data?.message || 
@@ -75,7 +57,7 @@ const CreatePost = () => {
         border: "1px solid #ddd",
         borderRadius: "10px",
         boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
-        backgroundColor: "#fff",
+        backgroundColor: "var(--surface)",
       }}
     >
       <h1 style={{ textAlign: "center", marginBottom: "20px" }}>
@@ -84,27 +66,31 @@ const CreatePost = () => {
 
       <form onSubmit={handleSubmit}>
         <div style={{ marginBottom: "20px" }}>
-          <label style={{ fontWeight: "bold" }}>Select Image</label>
+          <label style={{ fontWeight: "bold" }}>Hashtags</label>
+          <br />
+          <input type="text" maxLength={1600} value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="travel, photography, friends" style={{ width: "100%", padding: "10px", borderRadius: "5px", border: "1px solid #ccc" }} />
+          <small>Separate up to 30 tags with commas.</small>
+        </div>
+
+        <div style={{ marginBottom: "20px" }}>
+          <label style={{ fontWeight: "bold" }}>Select up to 10 images</label>
           <br />
           <input
             type="file"
-            accept="image/*"
-            onChange={(e) => setImage(e.target.files[0])}
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            onChange={(e) => {
+              const files = Array.from(e.target.files || []).slice(0, 10);
+              previews.forEach((url) => URL.revokeObjectURL(url));
+              setImages(files);
+              setPreviews(files.map((file) => URL.createObjectURL(file)));
+            }}
           />
         </div>
 
-        {preview && (
+        {previews.length > 0 && (
           <div style={{ marginBottom: "20px", textAlign: "center" }}>
-            <img
-              src={preview}
-              alt="Preview"
-              style={{
-                width: "100%",
-                maxHeight: "350px",
-                objectFit: "cover",
-                borderRadius: "10px",
-              }}
-            />
+            {previews.map((preview, index) => <img key={preview} src={preview} alt={`Post image preview ${index + 1}`} style={{ width: "min(100%, 350px)", maxHeight: "350px", objectFit: "cover", borderRadius: "10px", margin: 4 }} />)}
           </div>
         )}
 
@@ -144,7 +130,7 @@ const CreatePost = () => {
         </button>
       </form>
 
-      {image && (
+      {images.length > 0 && (
         <p
           style={{
             marginTop: "15px",
@@ -152,7 +138,7 @@ const CreatePost = () => {
             color: "#555",
           }}
         >
-          Selected Image: {image.name}
+          Selected images: {images.map((image) => image.name).join(", ")}
         </p>
       )}
     </div>
