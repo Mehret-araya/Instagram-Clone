@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import Post from "../models/Post.js";
 import { canViewAccount, isBlockedEitherWay } from "../utils/access.js";
 import cloudinary from "../config/cloudinary.js";
+import { profilePicturePublicIdFromUrl } from "../utils/cloudinaryAssets.js";
 
 // ========================================
 // GET USER PROFILE
@@ -183,8 +184,8 @@ export const updateProfile = async (
     let oldProfilePictureId;
     // Update profile picture
     if (req.file) {
+      oldProfilePictureId = user.profilePictureAsset?.public_id || profilePicturePublicIdFromUrl(user.profilePicture, cloudinary.config().cloud_name);
       user.profilePicture = req.file.path;
-      oldProfilePictureId = user.profilePictureAsset?.public_id;
       user.profilePictureAsset = { url: req.file.path, public_id: req.file.filename };
     }
 
