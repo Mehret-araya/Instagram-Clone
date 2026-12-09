@@ -1,6 +1,7 @@
 import { Navigate } from "react-router-dom";
 import { useContext } from "react";
 import { AuthContext } from "../context/AuthContextValue";
+import { isValidAuthSession } from "../context/authSession";
 
 const ProtectedRoute = ({ children }) => {
   // Check if a JWT token exists
@@ -8,7 +9,7 @@ const ProtectedRoute = ({ children }) => {
   const { user } = useContext(AuthContext);
 
   // If there is no token, redirect to the login page
-  if (!token || !user) {
+  if (!isValidAuthSession(token, user)) {
     return <Navigate to="/login" replace />;
   }
 
