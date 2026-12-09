@@ -88,7 +88,7 @@ const postSchema = new mongoose.Schema(
     timestamps:true
 });
 
-postSchema.index({ user: 1, createdAt: -1 });
+postSchema.index({ user: 1, createdAt: -1, _id: -1 });
 postSchema.index({ hashtags: 1, createdAt: -1 });
 
 
