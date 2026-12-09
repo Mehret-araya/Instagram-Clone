@@ -1,123 +1,86 @@
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
+import { AuthContext } from "../context/AuthContextValue";
+import { Link } from "react-router-dom";
 
 const EditProfile = () => {
   const navigate = useNavigate();
-
+  const { user, setUser } = useContext(AuthContext);
   const [bio, setBio] = useState("");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [picture, setPicture] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [blockedUsers, setBlockedUsers] = useState([]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  useEffect(() => {
+    const id = user?._id || user?.id;
+    if (!id) return;
+    Promise.all([api.get(`/users/${id}`), api.get("/users/blocked")]).then(([{ data }, blocked]) => {
+      setBio(data.user.bio || "");
+      setUsername(data.user.username || "");
+      setEmail(data.user.email || user.email || "");
+      setWebsite(data.user.website || "");
+      setIsPrivate(Boolean(data.user.isPrivate));
+      setBlockedUsers(blocked.data.users || []);
+    }).catch(() => setError("Could not load your profile settings.")).finally(() => setLoading(false));
+  }, [user]);
 
+  const unblock = async (blockedId) => {
     try {
-      setLoading(true);
+      await api.delete(`/follow/block/${blockedId}`);
+      setBlockedUsers((items) => items.filter((item) => item._id !== blockedId));
+    } catch { setError("Could not unblock this account."); }
+  };
 
-      const response = await api.put(
-        "/users/profile",
-        {
-          bio,
-          website,
-        }
-      );
-
-      console.log(
-        "Profile updated:",
-        response.data
-      );
-
-      alert("Profile updated successfully");
-
-      navigate("/");
-
-    } catch (error) {
-      console.error(
-        "Update profile error:",
-        error.response?.data ||
-          error.message
-      );
-
-      alert(
-        error.response?.data?.message ||
-          "Failed to update profile"
-      );
-
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const data = new FormData();
+      data.append("bio", bio);
+      data.append("username", username);
+      data.append("email", email);
+      data.append("website", website);
+      data.append("isPrivate", String(isPrivate));
+      if (picture) data.append("profilePicture", picture);
+      const response = await api.put("/users/profile", data);
+      const nextUser = { ...user, ...response.data.user };
+      setUser(nextUser);
+      localStorage.setItem("user", JSON.stringify(nextUser));
+      navigate(`/profile/${user?._id || user?.id}`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not update your profile.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
+  if (loading) return <main className="page"><p>Loading settings…</p></main>;
+
   return (
-    <div
-      style={{
-        maxWidth: "500px",
-        margin: "40px auto",
-        padding: "20px",
-      }}
-    >
-      <h1>Edit Profile</h1>
-
-      <form onSubmit={handleSubmit}>
-
-        <div style={{ marginBottom: "15px" }}>
-          <label>Bio</label>
-
-          <br />
-
-          <textarea
-            value={bio}
-            onChange={(e) =>
-              setBio(e.target.value)
-            }
-            placeholder="Write something about yourself..."
-            rows="4"
-            style={{
-              width: "100%",
-              padding: "10px",
-              boxSizing: "border-box",
-            }}
-          />
-        </div>
-
-        <div style={{ marginBottom: "15px" }}>
-          <label>Website</label>
-
-          <br />
-
-          <input
-            type="text"
-            value={website}
-            onChange={(e) =>
-              setWebsite(e.target.value)
-            }
-            placeholder="https://example.com"
-            style={{
-              width: "100%",
-              padding: "10px",
-              boxSizing: "border-box",
-            }}
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          style={{
-            padding: "10px 20px",
-            cursor: "pointer",
-          }}
-        >
-          {loading
-            ? "Saving..."
-            : "Save Changes"}
-        </button>
-
+    <main className="page settings-page">
+      <h1>Edit profile</h1>
+      <form className="settings-form" onSubmit={handleSubmit}>
+        <Link to="/change-password">Change password</Link>
+        <label>Username<input type="text" minLength={3} maxLength={30} pattern="[a-zA-Z0-9._]+" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+        <label>Email<input type="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label>Bio<textarea maxLength={150} value={bio} onChange={(event) => setBio(event.target.value)} /></label>
+        <label>Website<input type="url" maxLength={2048} value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://example.com" /></label>
+        <label>Profile photo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setPicture(event.target.files?.[0] || null)} /></label>
+        <label className="privacy-option"><input type="checkbox" checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} /> Private account</label>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="primary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
       </form>
-    </div>
+      <section className="blocked-list"><h2>Blocked accounts</h2>{blockedUsers.length === 0 ? <p>No blocked accounts.</p> : blockedUsers.map((blocked) => <div key={blocked._id}><span>{blocked.username}</span><button type="button" onClick={() => unblock(blocked._id)}>Unblock</button></div>)}</section>
+    </main>
   );
 };
 
 export default EditProfile;
-
