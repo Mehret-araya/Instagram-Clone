@@ -15,18 +15,18 @@ const router = express.Router();
 
 
 // Get All Posts
-router.get("/", getAllPosts);
+router.get("/", authMiddleware, getAllPosts);
 
 
 // Get Single Post
-router.get("/:id", getPostById);
+router.get("/:id", authMiddleware, getPostById);
 
 
 // Create Post
 router.post(
   "/",
   authMiddleware,
-  upload.single("image"),
+  upload.fields([{ name: "images", maxCount: 10 }, { name: "image", maxCount: 1 }]),
   createPost
 );
 
