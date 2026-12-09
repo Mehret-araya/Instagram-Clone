@@ -16,6 +16,14 @@ const storage = new CloudinaryStorage({
 });
 const profileUpload = multer({
   storage,
+  fileFilter: (req, file, callback) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
+      const error = new Error("Only JPEG, PNG, or WebP images are allowed");
+      error.code = "LIMIT_FILE_TYPE";
+      return callback(error);
+    }
+    callback(null, true);
+  },
   limits: {
     fileSize: 5 * 1024 * 1024,
   },
