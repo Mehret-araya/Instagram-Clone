@@ -4,11 +4,14 @@ import authMiddleware from "../middleware/authMiddleware.js";
 
 import {
     sendMessage,
-    getMessages
+    getMessages,
+    getConversations
 } from "../controllers/messageController.js";
 
 
 const router = express.Router();
+
+router.get("/", authMiddleware, getConversations);
 
 
 
