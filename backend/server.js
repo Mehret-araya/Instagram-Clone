@@ -6,6 +6,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import mongoose from "mongoose";
 
 import { initSocket } from "./socket/socket.js";
 import connectDB from "./config/db.js";
@@ -26,6 +27,7 @@ import savedRoutes from "./routes/savedRoutes.js";
 import errorMiddleware from "./middleware/errorMiddleware.js";
 
 const app = express();
+const allowedOrigins = (process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean);
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -64,7 +66,7 @@ const PORT = process.env.PORT || 5000;
 // Middleware
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin: allowedOrigins,
   })
 );
 
@@ -91,6 +93,11 @@ app.get("/", (req, res) => {
   res.status(200).send("Instagram API Running");
 });
 
+app.get("/health", (req, res) => {
+  const databaseReady = mongoose.connection.readyState === 1;
+  res.status(databaseReady ? 200 : 503).json({ status: databaseReady ? "ok" : "unavailable", database: databaseReady ? "connected" : "disconnected" });
+});
+
 // Centralized error handling must remain after the routes.
 app.use(errorMiddleware);
 
@@ -106,8 +113,8 @@ const startServer = async () => {
     server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
-  } catch (error) {
-    console.error("Failed to start server:", error.message);
+  } catch {
+    console.error("Failed to start server");
     process.exit(1);
   }
 };
