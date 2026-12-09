@@ -4,6 +4,7 @@ import {
   followUser,
   unfollowUser,
   listFollowRequests,
+  cancelFollowRequest,
   respondFollowRequest,
   blockUser,
   unblockUser,
@@ -17,6 +18,7 @@ router.post("/:id", authMiddleware, followUser);
 // Unfollow a user
 router.delete("/:id", authMiddleware, unfollowUser);
 router.get("/requests", authMiddleware, listFollowRequests);
+router.delete("/requests/:id", authMiddleware, cancelFollowRequest);
 router.post("/requests/:id", authMiddleware, respondFollowRequest);
 router.post("/block/:id", authMiddleware, blockUser);
 router.delete("/block/:id", authMiddleware, unblockUser);
