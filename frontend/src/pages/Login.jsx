@@ -1,106 +1,26 @@
-
-import { useState, useContext } from "react";
-import { useNavigate } from "react-router-dom";
-
+import { useContext, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
-import { AuthContext } from "../context/AuthContext";
+import { AuthContext } from "../context/AuthContextValue";
 
 const Login = () => {
   const navigate = useNavigate();
-
   const { login } = useContext(AuthContext);
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const handleSubmit = async (event) => {
+    event.preventDefault(); setError(""); setLoading(true);
     try {
-      const response = await api.post("/auth/login", {
-        email,
-        password,
-      });
-      console.log("LOGIN RESPONSE:", response.data);
-
-      // Save JWT token
-      if (response.data.token) {
-        localStorage.setItem(
-          "token",
-          response.data.token
-        );
-      }
-
-      // Save user information in AuthContext
-      login(response.data.user);
-
-      alert("Login Successful");
-
-      // Go to Home Feed
-      navigate("/");
-
-
-
-
-
-    } catch (error) {
-      alert(
-        error.response?.data?.message ||
-        "Login Failed"
-      );
-    }
+      const { data } = await api.post("/auth/login", { email, password });
+      localStorage.setItem("token", data.token);
+      login(data.user);
+      navigate("/", { replace: true });
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Sign in failed. Try again.");
+    } finally { setLoading(false); }
   };
-
-  return (
-    <div>
-      <h1>Login</h1>
-
-      <form onSubmit={handleSubmit}>
-
-        <div>
-          <label>Email</label>
-          <br />
-
-          <input
-            type="email"
-            placeholder="Enter email"
-            value={email}
-            onChange={(e) =>
-              setEmail(e.target.value)
-            }
-          />
-        </div>
-
-
-        <br />
-
-
-        <div>
-          <label>Password</label>
-          <br />
-
-          <input
-            type="password"
-            placeholder="Enter password"
-            value={password}
-            onChange={(e) =>
-              setPassword(e.target.value)
-            }
-          />
-        </div>
-
-
-        <br />
-
-
-        <button type="submit">
-          Login
-        </button>
-
-      </form>
-    </div>
-  );
+  return <main className="auth-page"><section className="auth-card"><Link to="/" className="brand">Instagram</Link><h1>Sign in</h1><form onSubmit={handleSubmit}><label>Email<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="primary-button" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button></form><p><Link to="/forgot-password">Forgot password?</Link></p><p>New here? <Link to="/register">Create an account</Link></p></section></main>;
 };
-
 export default Login;
-
