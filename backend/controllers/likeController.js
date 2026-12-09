@@ -1,7 +1,8 @@
 
 import mongoose from "mongoose";
 import Post from "../models/Post.js";
-import Notification from "../models/Notification.js";
+import { canViewPost } from "../utils/access.js";
+import { publishNotification } from "../utils/notifications.js";
 
 const isValidPostId = (id) => mongoose.isObjectIdOrHexString(id);
 
@@ -17,6 +18,8 @@ export const likePost = async (req, res, next) => {
     }
 
     const userId = req.user._id;
+    const existingPost = await Post.findById(req.params.id).select("user");
+    if (!existingPost || !await canViewPost(req.user, existingPost)) return res.status(404).json({ message: "Post not found" });
     const update = await Post.updateOne(
       {
         _id: req.params.id,
@@ -36,7 +39,7 @@ export const likePost = async (req, res, next) => {
     }
 
     if (update.modifiedCount > 0 && post.user.toString() !== userId.toString()) {
-      await Notification.create({
+      await publishNotification({
         receiver: post.user,
         sender: userId,
         type: "like",
@@ -66,6 +69,9 @@ export const unlikePost = async (req, res, next) => {
         message: "Invalid post ID",
       });
     }
+
+    const existingPost = await Post.findById(req.params.id).select("user");
+    if (!existingPost || !await canViewPost(req.user, existingPost)) return res.status(404).json({ message: "Post not found" });
 
     await Post.updateOne(
       {
