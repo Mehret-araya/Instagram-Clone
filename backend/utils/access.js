@@ -1,12 +1,19 @@
+export const isBlockedEitherWay = (viewer, owner) => {
+  if (!viewer || !owner) return false;
+  const viewerId = viewer._id?.toString();
+  const ownerId = owner._id?.toString();
+  if (!viewerId || !ownerId || viewerId === ownerId) return false;
+  return (owner.blockedUsers || []).some((id) => id.toString() === viewerId) ||
+    (viewer.blockedUsers || []).some((id) => id.toString() === ownerId);
+};
+
 export const canViewAccount = (viewer, owner) => {
   if (!viewer || !owner) return false;
   const viewerId = viewer._id?.toString();
   const ownerId = owner._id?.toString();
   if (!viewerId || !ownerId) return false;
   if (viewerId === ownerId) return true;
-  const blocked = (owner.blockedUsers || []).some((id) => id.toString() === viewerId) ||
-    (viewer.blockedUsers || []).some((id) => id.toString() === ownerId);
-  if (blocked) return false;
+  if (isBlockedEitherWay(viewer, owner)) return false;
   const follows = (owner.followers || []).some((id) => id.toString() === viewerId);
   return !owner.isPrivate || follows;
 };
