@@ -1,12 +1,12 @@
 import express from "express";
 
 import authMiddleware from "../middleware/authMiddleware.js";
-//import upload from "../middleware/uploadMiddleware.js";
 import storyUpload from "../middleware/storyUploadMiddleware.js";
 import {
     createStory,
     getStories,
     viewStory,
+    getStoryViewers,
 } from "../controllers/storyController.js";
 
 const router = express.Router();
@@ -15,7 +15,6 @@ const router = express.Router();
 router.post(
     "/",
     authMiddleware,
-    //upload.single("image"),
     storyUpload.single("image"),
     createStory
 );
@@ -34,6 +33,8 @@ router.put(
     authMiddleware,
     viewStory
 );
+
+router.get("/:id/viewers", authMiddleware, getStoryViewers);
 
 
 export default router;
