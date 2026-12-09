@@ -23,3 +23,8 @@ api.interceptors.response.use((response) => response, (error) => {
 });
 
 export default api;
+
+export const fetchFeedPage = ({ cursor, limit = 10, signal } = {}) => api.get("/posts", {
+  params: { limit, ...(cursor ? { cursor } : {}) },
+  signal,
+});
