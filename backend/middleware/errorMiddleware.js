@@ -1,6 +1,6 @@
 
 const errorMiddleware = (err, req, res, next) => {
-  console.error(err);
+  console.error("Request failed", { name: err.name || "Error", statusCode: err.statusCode || err.status || 500 });
 
   // If the response has already started, let Express handle the error.
   if (res.headersSent) {
@@ -9,6 +9,14 @@ const errorMiddleware = (err, req, res, next) => {
 
   let statusCode = err.statusCode || err.status || 500;
   let message = "Internal Server Error";
+
+  if (err.name === "MulterError") {
+    statusCode = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    message = err.code === "LIMIT_FILE_SIZE" ? "Uploaded file exceeds the 5 MB limit" : "Invalid upload request";
+  } else if (err.code === "LIMIT_FILE_TYPE") {
+    statusCode = 400;
+    message = err.message;
+  }
 
   // MongoDB duplicate-key error (for example, duplicate username/email)
   if (err.code === 11000) {
