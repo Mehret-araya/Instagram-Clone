@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import api from "../services/api";
+import { fetchFeedPage } from "../services/api";
 import { Link } from "react-router-dom";
 import { AuthContext } from "../context/AuthContextValue";
 
@@ -8,7 +9,7 @@ const Home = () => {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [page, setPage] = useState(1);
+  const [nextCursor, setNextCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const [paginationError, setPaginationError] = useState("");
   const [error, setError] = useState("");
@@ -24,41 +25,52 @@ const Home = () => {
   const pendingLikeIds = useRef(new Set());
   const pendingCommentPostIds = useRef(new Set());
   const pendingCommentIds = useRef(new Set());
+  const initialRequestInFlight = useRef(false);
+  const paginationRequestInFlight = useRef(false);
 
   useEffect(() => {
     fetchPosts();
   }, []);
 
   const fetchPosts = async () => {
+    if (initialRequestInFlight.current) return;
+    initialRequestInFlight.current = true;
+    setLoading(true);
+    setError("");
     try {
       const [response, savedResponse] = await Promise.all([
-        api.get("/posts?page=1&limit=10"),
+        fetchFeedPage({ limit: 10 }),
         api.get("/saved"),
       ]);
       setPosts(response.data.posts || []);
       setHasMore(Boolean(response.data.hasMore));
-      setPage(1);
+      setNextCursor(response.data.nextCursor || null);
       setSavedPosts((savedResponse.data.posts || []).map((post) => post._id));
     } catch {
-      setError("Failed to load posts");
+      setError("Could not load your feed. Check your connection and try again.");
     } finally {
+      initialRequestInFlight.current = false;
       setLoading(false);
     }
   };
 
   const loadMore = async () => {
-    if (!hasMore || loadingMore) return;
+    if (!hasMore || loadingMore || paginationRequestInFlight.current || !nextCursor) return;
+    paginationRequestInFlight.current = true;
     setLoadingMore(true);
     setPaginationError("");
     try {
-      const nextPage = page + 1;
-      const response = await api.get(`/posts?page=${nextPage}&limit=10`);
-      setPosts((current) => [...current, ...(response.data.posts || [])]);
+      const response = await fetchFeedPage({ cursor: nextCursor, limit: 10 });
+      setPosts((current) => {
+        const seen = new Set(current.map((post) => post._id));
+        return [...current, ...(response.data.posts || []).filter((post) => !seen.has(post._id))];
+      });
       setHasMore(Boolean(response.data.hasMore));
-      setPage(nextPage);
+      setNextCursor(response.data.nextCursor || null);
     } catch {
       setPaginationError("Could not load more posts. Please try again.");
     } finally {
+      paginationRequestInFlight.current = false;
       setLoadingMore(false);
     }
   };
@@ -311,12 +323,22 @@ const handleSharePost = async (post) => {
 };
 
   if (loading) {
-    return <h2>Loading posts...</h2>;
+    return <main className="page feed-page" aria-label="Loading your feed" aria-busy="true">
+      <h1>Home Feed</h1>
+      {[1, 2, 3].map((item) => <article className="feed-skeleton" key={item}>
+        <div className="skeleton-line skeleton-user" />
+        <div className="skeleton-image" />
+        <div className="skeleton-line" />
+        <div className="skeleton-line skeleton-short" />
+      </article>)}
+    </main>;
   }
 
 
   if (error) {
-    return <h2>{error}</h2>;
+    return <main className="page feed-page"><h1>Home Feed</h1><section className="feed-state" role="alert">
+      <p>{error}</p><button type="button" onClick={fetchPosts}>Retry</button>
+    </section></main>;
   }
 
 
@@ -333,7 +355,7 @@ const handleSharePost = async (post) => {
 
       {posts.length === 0 ? (
 
-        <p>No posts yet.</p>
+        <section className="feed-state"><h2>Your feed is quiet</h2><p>Follow people or explore public posts to find something to see.</p><Link to="/explore">Explore posts</Link></section>
 
       ) : (
 
@@ -554,7 +576,8 @@ const handleSharePost = async (post) => {
           {loadingMore ? "Loading…" : "Load more posts"}
         </button>
       )}
-      {paginationError && <p role="alert">{paginationError}</p>}
+      {loadingMore && <div className="feed-more-skeleton" aria-label="Loading more posts" />}
+      {paginationError && <p role="alert">{paginationError} <button type="button" onClick={loadMore}>Retry</button></p>}
 
     </div>
   );
