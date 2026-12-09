@@ -11,18 +11,33 @@ import Notifications from "../pages/Notifications";
 import Story from "../pages/Story";
 import CreatePost from "../pages/CreatePost";
 import NotFound from "../pages/NotFound";
+import ForgotPassword from "../pages/ForgotPassword";
+import ResetPassword from "../pages/ResetPassword";
+import ChangePassword from "../pages/ChangePassword";
+import PostDetail from "../pages/PostDetail";
+import SavedPosts from "../pages/SavedPosts";
+import Connections from "../pages/Connections";
 
 import ProtectedRoute from "./ProtectedRoute";
+import AppNavigation from "../components/AppNavigation";
 
 const AppRoutes = () => {
   return (
+    <div className="app-shell">
+    <AppNavigation />
     <Routes>
 
       {/* Public Routes */}
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       {/* Protected Routes */}
+      <Route
+        path="/change-password"
+        element={<ProtectedRoute><ChangePassword /></ProtectedRoute>}
+      />
       <Route
         path="/"
         element={
@@ -32,6 +47,18 @@ const AppRoutes = () => {
         }
       />
 
+      <Route
+        path="/saved"
+        element={<ProtectedRoute><SavedPosts /></ProtectedRoute>}
+      />
+      <Route
+        path="/post/:id"
+        element={<ProtectedRoute><PostDetail /></ProtectedRoute>}
+      />
+      <Route
+        path="/profile/:id/:relation"
+        element={<ProtectedRoute><Connections /></ProtectedRoute>}
+      />
       <Route
         path="/profile/:id"
         element={
@@ -58,6 +85,14 @@ const AppRoutes = () => {
         }
       />
 
+      <Route
+        path="/messages"
+        element={
+          <ProtectedRoute>
+            <Messages />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/messages/:userId"
         element={
@@ -98,6 +133,7 @@ const AppRoutes = () => {
       <Route path="*" element={<NotFound />} />
 
     </Routes>
+    </div>
   );
 };
 
