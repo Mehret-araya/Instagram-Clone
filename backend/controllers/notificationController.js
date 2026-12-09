@@ -1,24 +1,34 @@
 
 import Notification from "../models/Notification.js";
+import { canViewPost } from "../utils/access.js";
 
 // Get User Notifications
 export const getNotifications = async (req, res, next) => {
   try {
-    const notifications = await Notification.find({
+    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 50);
+    const filter = {
       receiver: req.user._id,
-    })
+    };
+    const [notifications, total, unreadCount] = await Promise.all([Notification.find(filter)
       .populate("sender", "username profilePicture")
       .populate("post")
-      .sort({
-        createdAt: -1,
-      });
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit).limit(limit), Notification.countDocuments(filter), Notification.countDocuments({ receiver: req.user._id, isRead: false })]);
+
+    for (const notification of notifications) {
+      if (notification.post && !await canViewPost(req.user, notification.post)) notification.post = null;
+    }
 
     res.status(200).json({
       count: notifications.length,
+      page,
+      limit,
+      hasMore: page * limit < total,
+      unreadCount,
       notifications,
     });
   } catch (error) {
-    console.error("GET NOTIFICATIONS ERROR:", error);
     next(error);
   }
 };
@@ -55,7 +65,6 @@ export const markAsRead = async (req, res, next) => {
       notification,
     });
   } catch (error) {
-    console.error("MARK NOTIFICATION AS READ ERROR:", error);
     next(error);
   }
 };
