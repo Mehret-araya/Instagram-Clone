@@ -7,6 +7,9 @@ const userSchema = new mongoose.Schema(
       required: true,
       unique: true,
       trim: true,
+      minlength: 3,
+      maxlength: 30,
+      match: /^[a-zA-Z0-9._]+$/,
     },
 
     email: {
@@ -21,10 +24,17 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    tokenVersion: { type: Number, default: 0 },
+    passwordResetTokenHash: { type: String, default: null },
+    passwordResetExpires: { type: Date, default: null },
 
     profilePicture: {
       type: String,
       default: "",
+    },
+    profilePictureAsset: {
+      url: { type: String, default: "" },
+      public_id: { type: String, default: "" },
     },
 
     bio: {
@@ -36,7 +46,15 @@ const userSchema = new mongoose.Schema(
     website: {
       type: String,
       default: "",
+      maxlength: 2048,
     },
+
+    isPrivate: { type: Boolean, default: false },
+    blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    followRequests: [{
+      from: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+      createdAt: { type: Date, default: Date.now },
+    }],
 
     followers: [
       {
