@@ -7,9 +7,16 @@ import {
   getUserProfile,
   updateProfile,
   getUserProfileWithPosts,
+  getBlockedUsers,
+  getFollowers,
+  getFollowing,
 } from "../controllers/userController.js";
 
 const router = express.Router();
+
+router.get("/blocked", authMiddleware, getBlockedUsers);
+router.get("/:id/followers", authMiddleware, getFollowers);
+router.get("/:id/following", authMiddleware, getFollowing);
 
 // ========================================
 // GET BASIC USER PROFILE
