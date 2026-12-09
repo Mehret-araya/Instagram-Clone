@@ -1,7 +1,7 @@
 
 import User from "../models/User.js";
 import Post from "../models/Post.js";
-import { canViewAccount } from "../utils/access.js";
+import { canViewAccount, isBlockedEitherWay } from "../utils/access.js";
 import cloudinary from "../config/cloudinary.js";
 
 // ========================================
@@ -78,17 +78,17 @@ export const getUserProfileWithPosts = async (
       });
     }
 
+    if (isBlockedEitherWay(req.user, user)) return res.status(404).json({ message: "User not found" });
+
     const canView = canViewAccount(req.user, user);
     if (!canView) {
-      const postCount = await Post.countDocuments({ user: user._id });
       return res.status(200).json({
         message: "This account is private",
         user: {
           id: user._id, username: user.username, profilePicture: user.profilePicture,
-          bio: user.bio, isPrivate: true, isFollowing: false,
+          isPrivate: true, isFollowing: false,
           isRequested: user.followRequests.some((entry) => entry.from.equals(req.user._id)),
-          followers: user.followers.length, following: user.following.length,
-          postCount, hasMore: false, posts: [],
+          hasMore: false, posts: [],
         },
       });
     }
