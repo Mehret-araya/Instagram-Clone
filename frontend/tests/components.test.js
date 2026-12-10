@@ -23,6 +23,8 @@ let postValidation;
 let storyValidation;
 let Explore;
 let Story;
+let Messages;
+let NotificationsPage;
 
 test("load frontend pages through the Vite React pipeline", async (t) => {
   vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
@@ -36,6 +38,8 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   ({ default: SavedPosts } = await vite.ssrLoadModule("/src/pages/SavedPosts.jsx"));
   ({ default: Explore } = await vite.ssrLoadModule("/src/pages/Explore.jsx"));
   ({ default: Story } = await vite.ssrLoadModule("/src/pages/Story.jsx"));
+  ({ default: Messages } = await vite.ssrLoadModule("/src/pages/Messages.jsx"));
+  ({ default: NotificationsPage } = await vite.ssrLoadModule("/src/pages/Notifications.jsx"));
   postValidation = await vite.ssrLoadModule("/src/utils/postValidation.js");
   storyValidation = await vite.ssrLoadModule("/src/utils/storyValidation.js");
   ({ default: ProtectedRoute } = await vite.ssrLoadModule("/src/routes/ProtectedRoute.jsx"));
@@ -52,6 +56,8 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   assert.equal(typeof SavedPosts, "function");
   assert.equal(typeof Explore, "function");
   assert.equal(typeof Story, "function");
+  assert.equal(typeof Messages, "function");
+  assert.equal(typeof NotificationsPage, "function");
 });
 
 test("story upload validation enforces accepted media types and the 50 MB limit", () => {
@@ -65,6 +71,14 @@ test("Explore and Stories render their initial loading states", () => {
   assert.match(explore, /Explore/);
   const stories = renderToString(React.createElement(AuthContext.Provider, { value: { user: { id: "user-1" } } }, React.createElement(Story)));
   assert.match(stories, /Loading stories/);
+});
+
+test("messaging inbox and notification screen render loading and empty-state shells", () => {
+  const inbox = renderToString(React.createElement(MemoryRouter, null, React.createElement(AuthContext.Provider, { value: { user: { id: "user-1" } } }, React.createElement(Messages))));
+  assert.match(inbox, /Messages/);
+  assert.match(inbox, /Loading conversations/);
+  const notifications = renderToString(React.createElement(NotificationsPage));
+  assert.match(notifications, /Loading notifications/);
 });
 
 test("post upload validation enforces type, size, and image count", () => {
