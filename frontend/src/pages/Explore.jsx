@@ -1,324 +1,145 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
+
+const SEARCH_TYPES = [
+  { key: "users", label: "Users", path: "/search/users", resultKey: "users" },
+  { key: "posts", label: "Posts", path: "/search/posts", resultKey: "posts" },
+  { key: "hashtags", label: "Hashtag posts", path: "/search/hashtags", resultKey: "posts" },
+];
 
 const Explore = () => {
   const navigate = useNavigate();
-
   const [search, setSearch] = useState("");
   const [users, setUsers] = useState([]);
   const [posts, setPosts] = useState([]);
   const [hashtagPosts, setHashtagPosts] = useState([]);
   const [recentSearches, setRecentSearches] = useState([]);
   const [suggestedUsers, setSuggestedUsers] = useState([]);
-  const [popularPosts, setPopularPosts] = useState([]);
   const [trending, setTrending] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [explorePosts, setExplorePosts] = useState([]);
+  const [exploreCursor, setExploreCursor] = useState(null);
+  const [exploreHasMore, setExploreHasMore] = useState(false);
+  const [loadingExplore, setLoadingExplore] = useState(true);
+  const [loadingMoreExplore, setLoadingMoreExplore] = useState(false);
+  const [exploreError, setExploreError] = useState("");
+  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [searchPages, setSearchPages] = useState({});
+  const [searchMore, setSearchMore] = useState({});
+  const [loadingCategory, setLoadingCategory] = useState("");
   const searchTimer = useRef(null);
   const searchRequest = useRef(null);
+  const categoryRequests = useRef(new Set());
 
-  // Load recent searches when Explore opens
-  useEffect(() => {
-    let active = true;
-    Promise.all([api.get("/search/recent"), api.get("/explore/users"), api.get("/explore/popular"), api.get("/explore/hashtags")]).then(([recent, usersResponse, popular, hashtags]) => {
-      if (!active) return;
-      setRecentSearches(recent.data.recentSearches || []);
-      setSuggestedUsers(usersResponse.data.users || []);
-      setPopularPosts(popular.data.posts || []);
-      setTrending(hashtags.data.hashtags || []);
-    }).catch(() => {}).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
+  const loadExplore = useCallback(async (cursor = null, append = false) => {
+    if (append) setLoadingMoreExplore(true); else { setLoadingExplore(true); setExploreError(""); }
+    try {
+      const { data } = await api.get("/explore/posts", { params: { limit: 18, ...(cursor ? { cursor } : {}) } });
+      setExplorePosts((current) => {
+        const next = append ? [...current, ...(data.posts || [])] : (data.posts || []);
+        return [...new Map(next.map((post) => [post._id, post])).values()];
+      });
+      setExploreCursor(data.nextCursor || null);
+      setExploreHasMore(Boolean(data.hasMore));
+    } catch (requestError) { setExploreError(requestError.response?.data?.message || "Explore posts could not be loaded."); }
+    finally { setLoadingExplore(false); setLoadingMoreExplore(false); }
   }, []);
 
-  useEffect(() => () => {
-    window.clearTimeout(searchTimer.current);
-    searchRequest.current?.abort();
+  const loadExploreContent = useCallback(async () => {
+    setExploreError("");
+    const results = await Promise.allSettled([api.get("/search/recent"), api.get("/explore/users"), api.get("/explore/hashtags")]);
+    const [recent, suggested, hashtags] = results;
+    if (recent.status === "fulfilled") setRecentSearches(recent.value.data.recentSearches || []);
+    if (suggested.status === "fulfilled") setSuggestedUsers(suggested.value.data.users || []);
+    if (hashtags.status === "fulfilled") setTrending(hashtags.value.data.hashtags || []);
+    const failed = results.some((result) => result.status === "rejected");
+    if (failed) setExploreError("Some Explore suggestions could not be loaded.");
   }, []);
 
-  const runSearch = async (value) => {
+  useEffect(() => { queueMicrotask(() => { loadExplore(); loadExploreContent(); }); }, [loadExplore, loadExploreContent]);
+  useEffect(() => () => { window.clearTimeout(searchTimer.current); searchRequest.current?.abort(); }, []);
+
+  const runSearch = useCallback(async (rawValue, page = 1, category = null) => {
+    const value = rawValue.trim();
+    if (!value) return;
+    if (category && categoryRequests.current.has(category)) return;
+    if (category) categoryRequests.current.add(category);
     searchRequest.current?.abort();
     const controller = new AbortController();
     searchRequest.current = controller;
+    setSearchError("");
+    if (category) setLoadingCategory(category); else setLoadingSearch(true);
     try {
-      setLoading(true);
-      const config = { params: { q: value }, signal: controller.signal };
-      const [userResponse, postResponse, hashtagResponse] = await Promise.all([
-        api.get("/search/users", config), api.get("/search/posts", config), api.get("/search/hashtags", config),
-      ]);
-      setUsers(userResponse.data.users || []);
-      setPosts(postResponse.data.posts || []);
-      setHashtagPosts(hashtagResponse.data.posts || []);
-    } catch (error) {
-      if (error.code !== "ERR_CANCELED") {
-        setUsers([]); setPosts([]); setHashtagPosts([]);
+      const targets = category ? SEARCH_TYPES.filter((item) => item.key === category) : SEARCH_TYPES;
+      const results = await Promise.all(targets.map(async (item) => {
+        const { data } = await api.get(item.path, { params: { q: value, page, limit: 15 }, signal: controller.signal });
+        return { item, data };
+      }));
+      for (const { item, data } of results) {
+        const setter = item.key === "users" ? setUsers : item.key === "posts" ? setPosts : setHashtagPosts;
+        setter((current) => {
+          const incoming = data[item.resultKey] || [];
+          const combined = page === 1 ? incoming : [...current, ...incoming];
+          return [...new Map(combined.map((entry) => [entry._id, entry])).values()];
+        });
+        setSearchPages((current) => ({ ...current, [item.key]: page }));
+        setSearchMore((current) => ({ ...current, [item.key]: Boolean(data.hasMore) }));
       }
+    } catch (requestError) {
+      if (requestError.code !== "ERR_CANCELED") setSearchError(requestError.response?.data?.message || "Search failed. Please retry.");
     } finally {
-      if (searchRequest.current === controller) setLoading(false);
+      if (searchRequest.current === controller) { setLoadingSearch(false); setLoadingCategory(""); }
+      if (category) categoryRequests.current.delete(category);
     }
-  };
+  }, []);
 
-  // Search users, posts and hashtags
-  const handleSearch = (e) => {
-    const value = e.target.value;
-
+  const handleSearch = (event) => {
+    const value = event.target.value;
     setSearch(value);
-
-    if (!value.trim()) {
-      setUsers([]);
-      setPosts([]);
-      setHashtagPosts([]);
-      window.clearTimeout(searchTimer.current);
-      searchRequest.current?.abort();
-      return;
-    }
     window.clearTimeout(searchTimer.current);
-    searchTimer.current = window.setTimeout(() => runSearch(value), 250);
+    searchRequest.current?.abort();
+    setSearchError(""); setSearchMore({}); setSearchPages({});
+    if (!value.trim()) { setUsers([]); setPosts([]); setHashtagPosts([]); setLoadingSearch(false); return; }
+    setUsers([]); setPosts([]); setHashtagPosts([]);
+    searchTimer.current = window.setTimeout(() => runSearch(value), 300);
   };
 
-  // Save search when user presses Enter
-  const handleKeyDown = async (e) => {
-    if (e.key !== "Enter") {
-      return;
-    }
-
+  const saveRecent = async () => {
     const value = search.trim();
-
-    if (!value) {
-      return;
-    }
-
-    try {
-      const response = await api.post(
-        "/search/recent",
-        {
-          search: value,
-        }
-      );
-
-      setRecentSearches(
-        response.data.recentSearches || []
-      );
-
-
-    } catch { setLoading(false); }
+    if (!value) return;
+    try { const { data } = await api.post("/search/recent", { search: value }); setRecentSearches(data.recentSearches || []); }
+    catch (requestError) { setSearchError(requestError.response?.data?.message || "Could not save this recent search."); }
   };
 
-  // Search again when clicking a recent search
-  const handleRecentSearchClick = async (item) => {
-    setSearch(item);
-    window.clearTimeout(searchTimer.current);
-    await runSearch(item);
-  };
+  const selectRecent = (value) => { setSearch(value); window.clearTimeout(searchTimer.current); runSearch(value); };
+  const loadSearchMore = (category) => runSearch(search, (searchPages[category] || 1) + 1, category);
+  const clearSearch = () => { setSearch(""); setUsers([]); setPosts([]); setHashtagPosts([]); setSearchMore({}); setSearchPages({}); setSearchError(""); searchRequest.current?.abort(); };
+  const renderPostGrid = (items, ariaLabel) => items.length ? <div className="explore-grid" aria-label={ariaLabel}>{items.map((post) => { const image = post.images?.[0] || post.image; return <Link key={post._id} to={`/post/${post._id}`} aria-label={`Post by ${post.user?.username || "user"}`}>{image?.url ? <img src={image.url} alt="" loading="lazy" /> : <span>Post</span>}<span className="explore-post-caption">{post.caption || (post.hashtags || []).map((tag) => `#${tag}`).join(" ")}</span></Link>; })}</div> : null;
 
-  return (
-    <div
-      style={{
-        maxWidth: "600px",
-        margin: "30px auto",
-      }}
-    >
-      <h1>Explore</h1>
+  return <main className="page explore-page">
+    <h1>Explore</h1>
+    <form className="explore-search" onSubmit={(event) => { event.preventDefault(); window.clearTimeout(searchTimer.current); runSearch(search); saveRecent(); }}>
+      <input type="search" maxLength={50} placeholder="Search usernames, names, captions, or hashtags" value={search} onChange={handleSearch} aria-label="Search Explore" />
+      {search && <button type="button" onClick={clearSearch}>Clear</button>}
+      <button type="submit" disabled={!search.trim()}>Search</button>
+    </form>
+    {searchError && <section className="feed-state" role="alert"><p>{searchError}</p><button type="button" onClick={() => runSearch(search)}>Retry search</button></section>}
+    {loadingSearch && <p role="status">Searching…</p>}
+    {search.trim() && !loadingSearch && !searchError && !users.length && !posts.length && !hashtagPosts.length && <p className="profile-empty">No results found for “{search.trim()}”.</p>}
 
-      <input
-        type="text"
-        placeholder="Search users or posts..."
-        value={search}
-        onChange={handleSearch}
-        onKeyDown={handleKeyDown}
-        style={{
-          width: "100%",
-          padding: "12px",
-          marginBottom: "20px",
-          border: "1px solid #ccc",
-          borderRadius: "8px",
-          boxSizing: "border-box",
-        }}
-      />
+    {users.length > 0 && <section className="explore-section"><h2>People</h2><div className="explore-people">{users.map((person) => <Link className="explore-person" key={person._id} to={`/profile/${person._id}`}>{person.profilePicture ? <img src={person.profilePicture} alt="" /> : <span>{person.username?.[0]?.toUpperCase()}</span>}<div><strong>@{person.username}</strong>{person.displayName && <span>{person.displayName}</span>}</div></Link>)}</div>{searchMore.users && <button type="button" disabled={loadingCategory === "users"} onClick={() => loadSearchMore("users")}>{loadingCategory === "users" ? "Loading…" : "More people"}</button>}</section>}
+    {posts.length > 0 && <section className="explore-section"><h2>Posts</h2>{renderPostGrid(posts, "Search results")}{searchMore.posts && <button type="button" disabled={loadingCategory === "posts"} onClick={() => loadSearchMore("posts")}>{loadingCategory === "posts" ? "Loading…" : "More posts"}</button>}</section>}
+    {hashtagPosts.length > 0 && <section className="explore-section"><h2>Hashtag results</h2>{renderPostGrid(hashtagPosts, "Hashtag search results")}{searchMore.hashtags && <button type="button" disabled={loadingCategory === "hashtags"} onClick={() => loadSearchMore("hashtags")}>{loadingCategory === "hashtags" ? "Loading…" : "More hashtag posts"}</button>}</section>}
 
-      {/* Recent Searches */}
-      {!search && recentSearches.length > 0 && (
-        <div
-          style={{
-            marginBottom: "20px",
-          }}
-        >
-          <h2>Recent Searches</h2>
-
-          {recentSearches.map((item, index) => (
-            <div
-              key={index}
-              onClick={() =>
-                handleRecentSearchClick(item)
-              }
-              style={{
-                padding: "10px",
-                borderBottom: "1px solid #ddd",
-                cursor: "pointer",
-              }}
-            >
-              {item}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!search && trending.length > 0 && <section><h2>Trending hashtags</h2><div className="trend-tags">{trending.map((tag) => <button type="button" key={tag._id} onClick={() => { setSearch(`#${tag._id}`); runSearch(tag._id); }}>#{tag._id} <small>{tag.count}</small></button>)}</div></section>}
-      {!search && suggestedUsers.length > 0 && <section><h2>Suggested for you</h2><div className="suggested-grid">{suggestedUsers.map((user) => <button type="button" key={user._id} onClick={() => navigate(`/profile/${user._id}`)}><strong>@{user.username}</strong><span>{user.bio || (user.isPrivate ? "Private account" : "Discover their posts")}</span></button>)}</div></section>}
-      {!search && popularPosts.length > 0 && <section><h2>Popular posts</h2><div className="saved-grid">{popularPosts.map((post) => { const image = post.images?.[0] || post.image; return image?.url ? <button type="button" key={post._id} onClick={() => navigate(`/post/${post._id}`)}><img src={image.url} alt="Popular post" loading="lazy" /></button> : null; })}</div></section>}
-
-      {loading && (
-        <p>Searching...</p>
-      )}
-
-      {!loading &&
-        search &&
-        users.length === 0 &&
-        posts.length === 0 &&
-        hashtagPosts.length === 0 && (
-          <p>No results found.</p>
-        )}
-
-      {/* Users */}
-      {users.length > 0 && (
-        <div>
-          <h2>Users</h2>
-
-          {users.map((user) => (
-            <div
-              key={user._id}
-              onClick={() =>
-                navigate(`/profile/${user._id}`)
-              }
-              style={{
-                border: "1px solid #ddd",
-                borderRadius: "8px",
-                padding: "12px",
-                marginBottom: "10px",
-                cursor: "pointer",
-              }}
-            >
-              <h3>
-                {user.username}
-              </h3>
-
-              <p>
-                {user.bio || "No bio yet"}
-              </p>
-
-
-              <button
-  onClick={(e) => {
-    e.stopPropagation();
-    navigate(`/messages/${user._id}`);
-  }}
-  style={{
-    marginTop: "8px",
-    padding: "8px 14px",
-    border: "none",
-    borderRadius: "6px",
-    cursor: "pointer",
-  }}
->
-  Message
-</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Posts */}
-      {posts.length > 0 && (
-        <div>
-          <h2>Posts</h2>
-
-          {posts.map((post) => (
-            <div
-              key={post._id}
-              style={{
-                border: "1px solid #ddd",
-                borderRadius: "10px",
-                marginBottom: "20px",
-                overflow: "hidden",
-                backgroundColor: "var(--surface)",
-              }}
-            >
-              {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => <img key={image.public_id || image.url} src={image.url} alt={`Post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />)}
-
-              <div
-                style={{
-                  padding: "12px",
-                }}
-              >
-                <h3>
-                  {post.user?.username ||
-                    "Unknown User"}
-                </h3>
-
-                <p>
-                  {post.caption}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Hashtag Posts */}
-      {hashtagPosts.length > 0 && (
-        <div>
-          <h2>Hashtag Posts</h2>
-
-          {hashtagPosts.map((post) => (
-            <div
-              key={post._id}
-              style={{
-                border: "1px solid #ddd",
-                borderRadius: "10px",
-                marginBottom: "20px",
-                overflow: "hidden",
-                backgroundColor: "var(--surface)",
-              }}
-            >
-              {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => <img key={image.public_id || image.url} src={image.url} alt={`Hashtag post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />)}
-
-              <div
-                style={{
-                  padding: "12px",
-                }}
-              >
-                <h3>
-                  {post.user?.username ||
-                    "Unknown User"}
-                </h3>
-
-                <p>
-                  {post.caption}
-                </p>
-
-                {post.hashtags?.length > 0 && (
-                  <p>
-                    {post.hashtags.map((tag) => (
-                      <span
-                        key={tag}
-                        style={{
-                          marginRight: "8px",
-                        }}
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+    {!search.trim() && <>
+      {recentSearches.length > 0 && <section className="explore-section"><h2>Recent searches</h2><div className="explore-recents">{recentSearches.map((item) => <button type="button" key={item} onClick={() => selectRecent(item)}>{item}</button>)}</div></section>}
+      {exploreError && <section className="feed-state" role="alert"><p>{exploreError}</p><button type="button" onClick={() => { loadExplore(); loadExploreContent(); }}>Retry Explore</button></section>}
+      {trending.length > 0 && <section className="explore-section"><h2>Trending hashtags</h2><div className="trend-tags">{trending.map((tag) => <button type="button" key={tag._id} onClick={() => { setSearch(`#${tag._id}`); runSearch(tag._id); }}>#{tag._id} <small>{tag.count}</small></button>)}</div></section>}
+      {suggestedUsers.length > 0 && <section className="explore-section"><h2>Suggested people</h2><div className="suggested-grid">{suggestedUsers.map((person) => <button type="button" key={person._id} onClick={() => navigate(`/profile/${person._id}`)}><strong>@{person.username}</strong><span>{person.displayName || person.bio || "Discover their posts"}</span></button>)}</div></section>}
+      <section className="explore-section"><h2>Discover posts</h2>{loadingExplore && <div className="explore-skeleton-grid" aria-label="Loading Explore posts">{Array.from({ length: 9 }, (_, index) => <div className="profile-skeleton" key={index} />)}</div>}{exploreError && !explorePosts.length && !loadingExplore && <p>Posts are temporarily unavailable.</p>}{!loadingExplore && !exploreError && !explorePosts.length && <p className="profile-empty">No public posts to explore yet.</p>}{renderPostGrid(explorePosts, "Public posts to explore")}{exploreHasMore && <button type="button" disabled={loadingMoreExplore} onClick={() => loadExplore(exploreCursor, true)}>{loadingMoreExplore ? "Loading more…" : "Load more posts"}</button>}</section>
+    </>}
+  </main>;
 };
 
 export default Explore;
-
