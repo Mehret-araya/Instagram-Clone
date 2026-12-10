@@ -1,12 +1,17 @@
 
 import Notification from "../models/Notification.js";
 import { canViewPost } from "../utils/access.js";
+import mongoose from "mongoose";
 
 // Get User Notifications
 export const getNotifications = async (req, res, next) => {
   try {
-    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 50);
+    const rawPage = req.query.page ?? "1";
+    const rawLimit = req.query.limit ?? "20";
+    if (!/^\d+$/.test(String(rawPage)) || !/^\d+$/.test(String(rawLimit))) return res.status(400).json({ message: "Page and limit must be whole numbers" });
+    const page = Number(rawPage);
+    const limit = Number(rawLimit);
+    if (page < 1 || page > 10000 || limit < 1 || limit > 50) return res.status(400).json({ message: "Page must be positive and limit must be between 1 and 50" });
     const filter = {
       receiver: req.user._id,
     };
@@ -36,6 +41,7 @@ export const getNotifications = async (req, res, next) => {
 // Mark Notification as Read
 export const markAsRead = async (req, res, next) => {
   try {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ message: "Invalid notification ID" });
     const notification = await Notification.findById(
       req.params.id
     );

@@ -79,7 +79,7 @@ export const sendMessage = async (req, res, next) => {
       receiver: receiverId,
       text: trimmedText,
     });
-    await publishNotification({ receiver: receiverId, sender: req.user._id, type: "message", message: "You received a new message" });
+    await publishNotification({ receiver: receiverId, sender: req.user._id, type: "message", message: "You received a new message" }).catch(() => {});
 
     return res.status(201).json({
       message: "Message sent successfully",
@@ -115,6 +115,13 @@ export const getMessages = async (req, res, next) => {
       });
     }
 
+    const rawPage = req.query.page ?? "1";
+    const rawLimit = req.query.limit ?? "50";
+    if (!/^\d+$/.test(String(rawPage)) || !/^\d+$/.test(String(rawLimit))) return res.status(400).json({ message: "Page and limit must be whole numbers" });
+    const page = Number(rawPage);
+    const limit = Number(rawLimit);
+    if (page < 1 || page > 10000 || limit < 1 || limit > 100) return res.status(400).json({ message: "Page must be positive and limit must be between 1 and 100" });
+
     // Check that the other user exists
     const otherUser = await User.findById(conversationUserId);
 
@@ -127,12 +134,10 @@ export const getMessages = async (req, res, next) => {
 
     // Retrieve only messages between the authenticated user
     // and the requested conversation user
-    const readUpdate = await Message.updateMany({ sender: conversationUserId, receiver: req.user._id, isRead: false }, { $set: { isRead: true } });
+    const readUpdate = await Message.updateMany({ sender: conversationUserId, receiver: req.user._id, isRead: false }, { $set: { isRead: true, isDelivered: true } });
     if (readUpdate.modifiedCount) {
       try { getIO().to(conversationUserId).emit("messagesRead", { readerId: req.user._id.toString() }); } catch { /* Socket.IO is optional for HTTP history reads. */ }
     }
-    const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 100);
     const filter = {
       $or: [
         {

@@ -19,16 +19,7 @@ const notifyConversationContacts = async (userId, event) => {
     for (const contact of contacts) io.to(contact._id.toString()).emit(event, { userId: userId.toString() });
 };
 
-export const initSocket = (server) => {
-    io = new Server(server, {
-        cors: {
-            origin: (process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean),
-            methods: ["GET", "POST"],
-        },
-    });
-
-    // Authenticate every Socket.IO connection.
-    io.use(async (socket, next) => {
+export const authenticateSocket = async (socket, next) => {
         try {
             const token = socket.handshake.auth?.token;
 
@@ -66,7 +57,17 @@ export const initSocket = (server) => {
         } catch {
             next(new Error("Invalid or expired token"));
         }
+};
+
+export const initSocket = (server) => {
+    io = new Server(server, {
+        cors: {
+            origin: (process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean),
+            methods: ["GET", "POST"],
+        },
     });
+
+    io.use(authenticateSocket);
 
     io.on("connection", (socket) => {
         const messageEvents = [];
@@ -94,13 +95,26 @@ export const initSocket = (server) => {
             }
         });
 
+        socket.on("checkOnline", async (data) => {
+            const userId = data?.userId;
+            if (typeof userId !== "string" || !/^[a-f\d]{24}$/i.test(userId) || userId === socket.user._id.toString()) return;
+            try {
+                const account = await User.findById(userId).select("isPrivate followers blockedUsers");
+                if (!account || !canViewAccount(socket.user, account)) return;
+                const active = await io.in(userId.toLowerCase()).fetchSockets();
+                socket.emit("presence", { userId: userId.toLowerCase(), online: active.length > 0 });
+            } catch { /* Presence is best effort; message access remains server-enforced. */ }
+        });
+
         // Send a real-time message.
-        socket.on("sendMessage", async (data) => {
+        socket.on("sendMessage", async (data, acknowledge) => {
+            const reply = (payload) => { if (typeof acknowledge === "function") acknowledge(payload); };
             try {
                 const now = Date.now();
                 while (messageEvents.length && now - messageEvents[0] > 60_000) messageEvents.shift();
                 if (messageEvents.length >= 20) {
-                    socket.emit("messageError", { message: "Message rate limit reached. Please slow down." });
+                    const error = { message: "Message rate limit reached. Please slow down." };
+                    socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
                 messageEvents.push(now);
@@ -109,9 +123,7 @@ export const initSocket = (server) => {
                     typeof data !== "object" ||
                     Array.isArray(data)
                 ) {
-                    socket.emit("messageError", {
-                        message: "Invalid message data",
-                    });
+                    const error = { message: "Invalid message data" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
@@ -121,9 +133,7 @@ export const initSocket = (server) => {
                     typeof receiver !== "string" ||
                     !/^[a-f\d]{24}$/i.test(receiver)
                 ) {
-                    socket.emit("messageError", {
-                        message: "Invalid message recipient",
-                    });
+                    const error = { message: "Invalid message recipient" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
@@ -133,18 +143,14 @@ export const initSocket = (server) => {
                     typeof text !== "string" ||
                     !text.trim()
                 ) {
-                    socket.emit("messageError", {
-                        message: "Message text is required",
-                    });
+                    const error = { message: "Message text is required" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
                 const trimmedText = text.trim();
 
                 if (trimmedText.length > 1000) {
-                    socket.emit("messageError", {
-                        message: "Message cannot exceed 1000 characters",
-                    });
+                    const error = { message: "Message cannot exceed 1000 characters" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
@@ -152,9 +158,7 @@ export const initSocket = (server) => {
                 const sender = socket.user._id;
 
                 if (receiverId === sender.toString()) {
-                    socket.emit("messageError", {
-                        message: "You cannot message yourself",
-                    });
+                    const error = { message: "You cannot message yourself" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
@@ -174,7 +178,7 @@ export const initSocket = (server) => {
                     socket.user.blockedUsers.some((id) => id.toString() === receiverId) ||
                     (recipient.isPrivate && !recipient.followers.some((id) => id.equals(sender)) )
                 ) {
-                    socket.emit("messageError", { message: "You cannot message this account" });
+                    const error = { message: "You cannot message this account" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
@@ -191,18 +195,23 @@ export const initSocket = (server) => {
                     sender,
                     type: "message",
                     message: "You received a new message",
-                });
+                }).catch(() => {});
 
                 // Deliver to every active tab in the recipient's room.
+                const recipientSockets = await io.in(recipient._id.toString()).fetchSockets();
+                if (recipientSockets.length) {
+                    await Message.updateOne({ _id: message._id }, { $set: { isDelivered: true } });
+                    message.isDelivered = true;
+                }
                 io.to(recipient._id.toString()).emit(
                     "receiveMessage",
                     message
                 );
                 io.to(sender.toString()).emit("messageSent", message);
+                reply({ message });
             } catch {
-                socket.emit("messageError", {
-                    message: "Unable to send message. Please try again.",
-                });
+                const error = { message: "Unable to send message. Please try again." };
+                socket.emit("messageError", error); reply({ error: error.message });
             }
         });
 
@@ -279,7 +288,7 @@ export const initSocket = (server) => {
             try {
                 const sender = await User.findById(senderId).select("isPrivate followers blockedUsers");
                 if (!sender || !canViewAccount(socket.user, sender)) return;
-                await Message.updateMany({ sender: senderId, receiver: socket.user._id, isRead: false }, { $set: { isRead: true } });
+                await Message.updateMany({ sender: senderId, receiver: socket.user._id, isRead: false }, { $set: { isRead: true, isDelivered: true } });
                 io.to(senderId.toLowerCase()).emit("messagesRead", { readerId: socket.user._id.toString() });
             } catch {
             }
