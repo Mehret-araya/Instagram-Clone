@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 import socket from "../services/socket";
 import { AuthContext } from "../context/AuthContextValue";
@@ -23,6 +23,9 @@ const Messages = () => {
 
   // Get conversation
   const fetchMessages = useCallback(async () => {
+    setError("");
+    setMessages([]);
+    setConversationUser(null);
     try {
       setLoading(true);
 
@@ -240,9 +243,11 @@ const handleSend = async (e) => {
       <form onSubmit={handleSend}>
         <input
   type="text"
+  aria-label="Message"
   placeholder="Type a message..."
   value={text}
   maxLength={1000}
+  disabled={!conversationUser}
   onChange={(e) => {
     const value = e.target.value;
 
@@ -264,7 +269,7 @@ const handleSend = async (e) => {
   }}
   className="message-input"
 />
-        <button className="message-send" disabled={!connected || !text.trim() || sending} type="submit">
+        <button className="message-send" disabled={!conversationUser || !connected || !text.trim() || sending} type="submit">
           {sending ? "Sending…" : "Send"}
         </button>
       </form>
@@ -276,33 +281,45 @@ const ConversationList = () => {
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [connected, setConnected] = useState(socket.connected);
   const navigate = useNavigate();
-  useEffect(() => {
-    const load = () => api.get("/messages").then(({ data }) => setConversations(data.conversations || [])).catch(() => setError("Could not load conversations.")).finally(() => setLoading(false));
-    const onIncoming = (message) => {
-      const other = (message.sender?._id || message.sender);
-      setConversations((items) => {
-        const index = items.findIndex((item) => item.user._id === other);
-        if (index < 0) { load(); return items; }
-        const updated = [...items];
-        const [entry] = updated.splice(index, 1);
-        updated.unshift({ ...entry, lastMessage: message, unread: entry.unread + 1 });
-        return updated;
-      });
-    };
-    const onSent = (message) => {
-      const other = (message.receiver?._id || message.receiver);
-      setConversations((items) => {
-        const index = items.findIndex((item) => item.user._id === other);
-        if (index < 0) { load(); return items; }
-        const updated = [...items]; const [entry] = updated.splice(index, 1);
-        updated.unshift({ ...entry, lastMessage: message }); return updated;
-      });
-    };
-    load(); socket.on("receiveMessage", onIncoming); socket.on("messageSent", onSent);
-    return () => { socket.off("receiveMessage", onIncoming); socket.off("messageSent", onSent); };
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const { data } = await api.get("/messages");
+      setConversations(data.conversations || []);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || "Could not load conversations.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
-  return <main className="page"><h1>Messages</h1>{error && <p role="alert">{error} <button onClick={() => window.location.reload()}>Retry</button></p>}{loading ? <p role="status">Loading conversations…</p> : conversations.length ? conversations.map(({ user, lastMessage, unread }) => <button className="conversation-row" key={user._id} onClick={() => navigate(`/messages/${user._id}`)}><strong>@{user.username}</strong><span>{lastMessage.text}</span><small>{new Date(lastMessage.createdAt).toLocaleString()}</small>{unread > 0 && <b aria-label={`${unread} unread messages`}>{unread}</b>}</button>) : <p>No conversations yet. Visit Explore and message someone.</p>}</main>;
+
+  useEffect(() => {
+    const onConnect = () => { setConnected(true); void load(); };
+    const onDisconnect = () => setConnected(false);
+    const onConnectError = () => { setConnected(false); setError("Messaging connection lost. Reconnecting…"); };
+    const onIncoming = () => { void load(); };
+    const onSent = () => { void load(); };
+
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
+    socket.on("receiveMessage", onIncoming);
+    socket.on("messageSent", onSent);
+    queueMicrotask(() => { void load(); });
+
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
+      socket.off("receiveMessage", onIncoming);
+      socket.off("messageSent", onSent);
+    };
+  }, [load]);
+
+  return <main className="page messages-page"><h1>Messages</h1><p role="status">{connected ? "Live" : "Reconnecting…"}</p>{error && <p role="alert">{error} <button type="button" onClick={load}>Retry</button></p>}{loading ? <p role="status">Loading conversations…</p> : conversations.length ? conversations.map(({ user, lastMessage, unread }) => <button className="conversation-row" key={user._id} type="button" onClick={() => navigate(`/messages/${user._id}`)}><strong>@{user.username}</strong><span>{lastMessage.text}</span><small>{new Date(lastMessage.createdAt).toLocaleString()}</small>{unread > 0 && <b aria-label={`${unread} unread messages`}>{unread}</b>}</button>) : !error && <p>No conversations yet. <Link to="/explore">Explore people and start a message.</Link></p>}</main>;
 };
 
 export default Messages;

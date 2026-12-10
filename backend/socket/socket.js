@@ -7,6 +7,9 @@ import { canViewAccount } from "../utils/access.js";
 
 let io;
 
+export const canSocketSendMessage = (currentSender, recipient) =>
+    Boolean(currentSender) && canViewAccount(currentSender, recipient);
+
 const notifyConversationContacts = async (userId, event) => {
     const blocked = await User.findById(userId).select("blockedUsers");
     if (!blocked) return;
@@ -162,22 +165,24 @@ export const initSocket = (server) => {
                     return;
                 }
 
-                const recipient = await User.findById(
-                    receiverId
-                ).select("_id blockedUsers followers isPrivate");
+                const [senderAccount, recipient] = await Promise.all([
+                    User.findById(sender).select("_id blockedUsers tokenVersion"),
+                    User.findById(receiverId).select("_id blockedUsers followers isPrivate"),
+                ]);
 
-                if (!recipient) {
-                    socket.emit("messageError", {
-                        message: "Message recipient not found",
-                    });
+                if (!senderAccount || (senderAccount.tokenVersion ?? 0) !== (socket.user.tokenVersion ?? 0)) {
+                    const error = { message: "Your session has expired. Please sign in again." };
+                    socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
 
-                if (
-                    recipient.blockedUsers.some((id) => id.equals(sender)) ||
-                    socket.user.blockedUsers.some((id) => id.toString() === receiverId) ||
-                    (recipient.isPrivate && !recipient.followers.some((id) => id.equals(sender)) )
-                ) {
+                if (!recipient) {
+                    const error = { message: "Message recipient not found" };
+                    socket.emit("messageError", error); reply({ error: error.message });
+                    return;
+                }
+
+                if (!canSocketSendMessage(senderAccount, recipient)) {
                     const error = { message: "You cannot message this account" }; socket.emit("messageError", error); reply({ error: error.message });
                     return;
                 }
