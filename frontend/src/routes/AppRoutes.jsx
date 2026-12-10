@@ -20,9 +20,11 @@ import Connections from "../pages/Connections";
 
 import ProtectedRoute from "./ProtectedRoute";
 import AppNavigation from "../components/AppNavigation";
+import AppearanceProvider from "../context/AppearanceProvider";
 
 const AppRoutes = () => {
   return (
+    <AppearanceProvider>
     <div className="app-shell">
     <AppNavigation />
     <Routes>
@@ -134,6 +136,7 @@ const AppRoutes = () => {
 
     </Routes>
     </div>
+    </AppearanceProvider>
   );
 };
 
