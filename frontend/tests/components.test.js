@@ -20,6 +20,9 @@ let followService;
 let PostDetail;
 let SavedPosts;
 let postValidation;
+let storyValidation;
+let Explore;
+let Story;
 
 test("load frontend pages through the Vite React pipeline", async (t) => {
   vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
@@ -31,7 +34,10 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   ({ default: Notifications } = await vite.ssrLoadModule("/src/pages/Notifications.jsx"));
   ({ default: PostDetail } = await vite.ssrLoadModule("/src/pages/PostDetail.jsx"));
   ({ default: SavedPosts } = await vite.ssrLoadModule("/src/pages/SavedPosts.jsx"));
+  ({ default: Explore } = await vite.ssrLoadModule("/src/pages/Explore.jsx"));
+  ({ default: Story } = await vite.ssrLoadModule("/src/pages/Story.jsx"));
   postValidation = await vite.ssrLoadModule("/src/utils/postValidation.js");
+  storyValidation = await vite.ssrLoadModule("/src/utils/storyValidation.js");
   ({ default: ProtectedRoute } = await vite.ssrLoadModule("/src/routes/ProtectedRoute.jsx"));
   ({ AuthContext } = await vite.ssrLoadModule("/src/context/AuthContextValue.js"));
   ({ default: api, fetchFeedPage } = await vite.ssrLoadModule("/src/services/api.js"));
@@ -44,6 +50,21 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   assert.equal(typeof Notifications, "function");
   assert.equal(typeof PostDetail, "function");
   assert.equal(typeof SavedPosts, "function");
+  assert.equal(typeof Explore, "function");
+  assert.equal(typeof Story, "function");
+});
+
+test("story upload validation enforces accepted media types and the 50 MB limit", () => {
+  assert.equal(storyValidation.validateStoryFile({ type: "video/mp4", size: 1024 }), "");
+  assert.match(storyValidation.validateStoryFile({ type: "image/gif", size: 100 }), /JPEG, PNG, WebP/);
+  assert.match(storyValidation.validateStoryFile({ type: "image/jpeg", size: storyValidation.MAX_STORY_FILE_BYTES + 1 }), /50 MB/);
+});
+
+test("Explore and Stories render their initial loading states", () => {
+  const explore = renderToString(React.createElement(MemoryRouter, null, React.createElement(Explore)));
+  assert.match(explore, /Explore/);
+  const stories = renderToString(React.createElement(AuthContext.Provider, { value: { user: { id: "user-1" } } }, React.createElement(Story)));
+  assert.match(stories, /Loading stories/);
 });
 
 test("post upload validation enforces type, size, and image count", () => {
