@@ -1,84 +1,59 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import api from "../services/api";
+import { validateStoryFile } from "../utils/storyValidation";
 import { AuthContext } from "../context/AuthContextValue";
 
 const Story = () => {
-  const { user: currentUser } = useContext(AuthContext);
+  const { user } = useContext(AuthContext);
   const [stories, setStories] = useState([]);
   const [selected, setSelected] = useState(0);
-  const [viewInfo, setViewInfo] = useState(null);
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const active = stories[selected];
+  const isOwner = useMemo(() => active?.user?._id === (user?.id || user?._id), [active, user]);
 
-  const loadStories = useCallback(async () => {
-    try {
-      const { data } = await api.get("/stories");
-      setStories(data.stories || []);
-      setSelected(0);
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Could not load stories.");
-    } finally { setLoading(false); }
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try { const { data } = await api.get("/stories"); setStories(data.stories || []); setSelected(0); }
+    catch (e) { setError(e.response?.data?.message || "Stories could not be loaded."); }
+    finally { setLoading(false); }
   }, []);
+  useEffect(() => { queueMicrotask(load); }, [load]);
 
-  useEffect(() => { queueMicrotask(loadStories); }, [loadStories]);
-
-  const story = stories[selected];
-  useEffect(() => {
-    if (!story?._id) return undefined;
-    let active = true;
-    api.put(`/stories/${story._id}/view`).then(({ data }) => { if (active) setViewInfo((current) => ({ storyId: story._id, views: data.views, viewers: current?.storyId === story._id ? current.viewers : [] })); }).catch(() => {});
-    if ((story.user?._id || story.user) === (currentUser?._id || currentUser?.id)) {
-      api.get(`/stories/${story._id}/viewers`).then(({ data }) => { if (active) setViewInfo((current) => current?.storyId === story._id ? { ...current, viewers: data.viewers || [] } : current); }).catch(() => {});
-    }
-    const timer = window.setTimeout(() => setSelected((index) => (index + 1) % stories.length), 7000);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [currentUser, story?._id, story?.user, stories.length]);
-
-  const grouped = useMemo(() => {
-    const groups = new Map();
-    for (const item of stories) {
-      const id = item.user?._id;
-      if (!groups.has(id)) groups.set(id, { user: item.user, stories: [] });
-      groups.get(id).stories.push(item);
-    }
-    return [...groups.values()];
-  }, [stories]);
-  const views = viewInfo?.storyId === story?._id ? viewInfo.views : null;
-  const viewers = viewInfo?.storyId === story?._id ? viewInfo.viewers : [];
-
-  const uploadStory = async (event) => {
-    event.preventDefault();
-    if (!file) return;
-    setUploading(true); setError("");
-    try {
-      const data = new FormData(); data.append("image", file);
-      await api.post("/stories", data);
-      setFile(null);
-      event.currentTarget.reset();
-      await loadStories();
-    } catch (requestError) {
-      setError(requestError.response?.data?.message || "Could not upload story.");
-    } finally { setUploading(false); }
+  const chooseStory = async (index) => {
+    setSelected(index);
+    const story = stories[index];
+    if (!story || story.viewedByMe) return;
+    try { await api.put(`/stories/${story._id}/view`); setStories((items) => items.map((item) => item._id === story._id ? { ...item, viewedByMe: true } : item)); }
+    catch (e) { setError(e.response?.data?.message || "This story could not be opened."); }
   };
+  const upload = async (event) => {
+    event.preventDefault(); const validation = validateStoryFile(file);
+    if (validation) { setError(validation); return; }
+    setUploading(true); setError(""); setMessage("");
+    const body = new FormData(); body.append("image", file);
+    try { await api.post("/stories", body); setFile(null); event.target.reset(); setMessage("Your story is live for 24 hours."); await load(); }
+    catch (e) { setError(e.response?.data?.message || "Story upload failed."); }
+    finally { setUploading(false); }
+  };
+  const remove = async () => {
+    if (!active) return;
+    try { await api.delete(`/stories/${active._id}`); setStories((items) => items.filter((item) => item._id !== active._id)); setSelected(0); setMessage("Story deleted."); }
+    catch (e) { setError(e.response?.data?.message || "Story could not be deleted."); }
+  };
+  const step = (delta) => { const next = selected + delta; if (next >= 0 && next < stories.length) chooseStory(next); };
 
   return <main className="page stories-page">
     <h1>Stories</h1>
-    <form className="story-upload" onSubmit={uploadStory}>
-      <label>Add an image or video story <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={(event) => setFile(event.target.files?.[0] || null)} /></label>
-      <button className="primary-button" type="submit" disabled={!file || uploading}>{uploading ? "Uploading…" : "Share story"}</button>
-    </form>
-    {error && <p role="alert" className="form-error">{error}</p>}
-    {loading ? <p>Loading stories…</p> : grouped.length === 0 ? <p>No active stories. Share one to get started.</p> : <div className="story-layout">
-      <div className="story-list" aria-label="Active stories">{grouped.map((group) => <button key={group.user?._id} type="button" onClick={() => setSelected(stories.findIndex((item) => item.user?._id === group.user?._id))}><strong>{group.user?.username || "User"}</strong><span>{group.stories.length} {group.stories.length === 1 ? "story" : "stories"}</span></button>)}</div>
-      {story && <section className="story-viewer" aria-label={`Story by ${story.user?.username || "user"}`}>
-        <header><strong>{story.user?.username}</strong><span>{new Date(story.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></header>
-        {story.mediaType === "video" ? <video src={story.image?.url} autoPlay controls playsInline /> : <img src={story.image?.url} alt={`Story by ${story.user?.username || "user"}`} />}
-        <footer><button type="button" onClick={() => setSelected((index) => (index - 1 + stories.length) % stories.length)}>Previous</button><span>{selected + 1} / {stories.length}</span><button type="button" onClick={() => setSelected((index) => (index + 1) % stories.length)}>Next</button>{views !== null && <small>{views} views</small>}{viewers.length > 0 && <small>Viewed by {viewers.map((viewer) => viewer.username).join(", ")}</small>}</footer>
-      </section>}
+    <form className="story-upload" onSubmit={upload}><label>Share a story <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={(e) => { setFile(e.target.files?.[0] || null); setError(""); }} /></label><button className="primary-button" disabled={uploading || !file}>{uploading ? "Uploading…" : "Share story"}</button><small>JPEG, PNG, WebP, MP4, WebM, or MOV; up to 50 MB. Stories expire after 24 hours.</small></form>
+    {error && <p className="form-error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {loading ? <p role="status">Loading stories…</p> : stories.length === 0 ? <p className="profile-empty">No active stories from you or people you follow.</p> : <div className="story-layout">
+      <nav className="story-list" aria-label="Available stories">{stories.map((story, index) => <button key={story._id} className={story.viewedByMe ? "story-seen" : "story-unseen"} onClick={() => chooseStory(index)}><strong>@{story.user?.username}</strong><span>{story.viewedByMe ? "Viewed" : "New"}</span></button>)}</nav>
+      {active && <article className="story-viewer"><header><strong>@{active.user?.username}</strong><span>Expires {new Date(active.expiresAt).toLocaleString()}</span></header>{active.mediaType === "video" ? <video src={active.image?.url} controls autoPlay playsInline /> : <img src={active.image?.url} alt={`Story by ${active.user?.username}`} />}<footer><button disabled={selected === 0} onClick={() => step(-1)}>Previous</button><span>{selected + 1} / {stories.length}</span><button disabled={selected >= stories.length - 1} onClick={() => step(1)}>Next</button>{isOwner && <><span>{active.viewerCount || 0} views</span><button onClick={remove}>Delete story</button></>}</footer></article>}
     </div>}
   </main>;
 };
-
 export default Story;
