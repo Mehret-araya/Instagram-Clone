@@ -39,3 +39,13 @@ export const getVisibleAccountIds = async (viewer) => {
   }).select("_id");
   return accounts.map((account) => account._id);
 };
+
+export const getDiscoverableAccountIds = async (viewer) => {
+  const blocked = (viewer?.blockedUsers || []).map((id) => id);
+  const accounts = await User.find({
+    isPrivate: false,
+    _id: { $nin: [...blocked, viewer._id] },
+    blockedUsers: { $ne: viewer._id },
+  }).select("_id");
+  return accounts.map((account) => account._id);
+};
