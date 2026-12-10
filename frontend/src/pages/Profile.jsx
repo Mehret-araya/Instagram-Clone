@@ -111,7 +111,7 @@ const Profile = () => {
       <header className="profile-header">
         <div className="profile-avatar">{profile.profilePicture ? <img src={profile.profilePicture} alt={`${profile.username}'s profile`} /> : <span>{profile.username?.[0]?.toUpperCase()}</span>}</div>
         <div className="profile-summary">
-          <div className="profile-title"><h1>@{profile.username}</h1>{profile.isPrivate && <span className="privacy-badge">Private</span>}</div>
+          <div className="profile-title"><h1>@{profile.username}</h1>{profile.displayName && <span>{profile.displayName}</span>}{profile.isPrivate && <span className="privacy-badge">Private</span>}</div>
           {!profile.isPrivate || isOwnProfile || isFollowing ? <p className="profile-bio">{profile.bio || "No bio yet"}</p> : <p>This account is private. Follow to see their posts.</p>}
           {safeWebsite && (!profile.isPrivate || isOwnProfile || isFollowing) && <a href={safeWebsite} target="_blank" rel="noreferrer">{profile.website}</a>}
           <div className="profile-actions">

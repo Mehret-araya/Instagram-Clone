@@ -11,7 +11,7 @@ import { profilePicturePublicIdFromUrl } from "../utils/cloudinaryAssets.js";
 export const getUserProfile = async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id)
-      .select("username email profilePicture bio website followers following isPrivate blockedUsers");
+      .select("username displayName email profilePicture bio website followers following isPrivate blockedUsers");
 
     if (!user) {
       return res.status(404).json({
@@ -71,7 +71,7 @@ export const getUserProfileWithPosts = async (
   try {
     const user = await User.findById(
       req.params.id
-    ).select("username profilePicture bio website followers following isPrivate blockedUsers followRequests");
+    ).select("username displayName profilePicture bio website followers following isPrivate blockedUsers followRequests");
 
     if (!user) {
       return res.status(404).json({
@@ -108,6 +108,7 @@ export const getUserProfileWithPosts = async (
       user: {
         id: user._id,
         username: user.username,
+        displayName: user.displayName,
         profilePicture: user.profilePicture,
         bio: user.bio,
         website: user.website,
@@ -138,7 +139,7 @@ export const updateProfile = async (
   next
 ) => {
   try {
-    const { bio, website, isPrivate, username, email } = req.body;
+    const { bio, displayName, website, isPrivate, username, email } = req.body;
     const cleanupUpload = async () => { if (req.file?.filename) await cloudinary.uploader.destroy(req.file.filename).catch(() => {}); };
 
     const user = await User.findById(
@@ -164,6 +165,8 @@ export const updateProfile = async (
 
     if (bio !== undefined && (typeof bio !== "string" || bio.length > 150)) { await cleanupUpload(); return res.status(400).json({ message: "Bio must be a string under 150 characters" }); }
     if (bio !== undefined) user.bio = bio;
+    if (displayName !== undefined && (typeof displayName !== "string" || displayName.trim().length > 50)) { await cleanupUpload(); return res.status(400).json({ message: "Display name must be 50 characters or fewer" }); }
+    if (displayName !== undefined) user.displayName = displayName.trim();
     if (isPrivate !== undefined) {
       if (![true, false, "true", "false"].includes(isPrivate)) { await cleanupUpload(); return res.status(400).json({ message: "isPrivate must be a boolean" }); }
       user.isPrivate = isPrivate === true || isPrivate === "true";
@@ -204,6 +207,7 @@ export const updateProfile = async (
 
       user: {
         username: user.username,
+        displayName: user.displayName,
         email: user.email,
         bio: user.bio,
         website: user.website,

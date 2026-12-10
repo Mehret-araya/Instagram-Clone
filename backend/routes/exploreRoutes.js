@@ -4,11 +4,14 @@ import {
   getPopularPosts,
   getTrendingHashtags,
   getSuggestedUsers,
-  getRecommendations
+  getRecommendations,
+  getExplorePosts,
 } from "../controllers/exploreController.js";
 
 
 const router = express.Router();
+
+router.get("/posts", authMiddleware, getExplorePosts);
 
 
 // Popular Posts

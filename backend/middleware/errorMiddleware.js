@@ -12,7 +12,8 @@ const errorMiddleware = (err, req, res, next) => {
 
   if (err.name === "MulterError") {
     statusCode = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    message = err.code === "LIMIT_FILE_SIZE" ? "Uploaded file exceeds the 5 MB limit" : "Invalid upload request";
+    const limit = req.originalUrl?.startsWith("/api/stories") ? "50 MB" : "5 MB";
+    message = err.code === "LIMIT_FILE_SIZE" ? `Uploaded file exceeds the ${limit} limit` : "Invalid upload request";
   } else if (err.code === "LIMIT_FILE_TYPE") {
     statusCode = 400;
     message = err.message;

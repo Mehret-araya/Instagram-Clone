@@ -9,6 +9,7 @@ const EditProfile = () => {
   const { user, setUser } = useContext(AuthContext);
   const [bio, setBio] = useState("");
   const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [website, setWebsite] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
@@ -29,6 +30,7 @@ const EditProfile = () => {
       setError("");
       setBio(data.user.bio || "");
       setUsername(data.user.username || "");
+      setDisplayName(data.user.displayName || "");
       setEmail(data.user.email || userEmail);
       setWebsite(data.user.website || "");
       setIsPrivate(Boolean(data.user.isPrivate));
@@ -61,6 +63,7 @@ const EditProfile = () => {
       const data = new FormData();
       data.append("bio", bio);
       data.append("username", username);
+      data.append("displayName", displayName);
       data.append("email", email);
       data.append("website", website);
       data.append("isPrivate", String(isPrivate));
@@ -86,6 +89,7 @@ const EditProfile = () => {
         <Link to="/change-password">Change password</Link>
         {picturePreview && <img className="profile-picture-preview" src={picturePreview} alt="Profile picture preview" />}
         <label>Username<input type="text" minLength={3} maxLength={30} pattern="[a-zA-Z0-9._]+" required value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+        <label>Display name<input type="text" maxLength={50} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
         <label>Email<input type="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <label>Bio<textarea maxLength={150} value={bio} onChange={(event) => setBio(event.target.value)} /></label>
         <label>Website<input type="url" maxLength={2048} value={website} onChange={(event) => setWebsite(event.target.value)} placeholder="https://example.com" /></label>
