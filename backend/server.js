@@ -10,6 +10,7 @@ import mongoose from "mongoose";
 
 import { initSocket } from "./socket/socket.js";
 import connectDB from "./config/db.js";
+import { getRateLimitKey } from "./utils/rateLimitKey.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import postRoutes from "./routes/postRoutes.js";
@@ -33,6 +34,7 @@ const allowedOrigins = (process.env.CLIENT_URL || (process.env.NODE_ENV === "pro
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 100,
+  keyGenerator: getRateLimitKey,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {
@@ -98,7 +100,14 @@ app.get("/", (req, res) => {
 
 app.get("/health", (req, res) => {
   const databaseReady = mongoose.connection.readyState === 1;
-  res.status(databaseReady ? 200 : 503).json({ status: databaseReady ? "ok" : "unavailable", database: databaseReady ? "connected" : "disconnected" });
+  const missingConfiguration = configurationKeys.filter((key) => !process.env[key]);
+  const ready = databaseReady && missingConfiguration.length === 0;
+  res.status(ready ? 200 : 503).json({
+    status: ready ? "ok" : "unavailable",
+    database: databaseReady ? "connected" : "disconnected",
+    configuration: missingConfiguration.length ? "incomplete" : "configured",
+    missingConfiguration,
+  });
 });
 
 // Centralized error handling must remain after the routes.
@@ -121,7 +130,7 @@ const startDatabaseConnection = async () => {
   }
 };
 
-server.listen(PORT, () => {
+server.listen(PORT, "0.0.0.0", () => {
   console.log(`Server listening on port ${PORT}`);
   void startDatabaseConnection();
 });
