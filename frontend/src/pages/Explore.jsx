@@ -115,6 +115,13 @@ const Explore = () => {
   const selectRecent = (value) => { setSearch(value); window.clearTimeout(searchTimer.current); runSearch(value); };
   const loadSearchMore = (category) => runSearch(search, (searchPages[category] || 1) + 1, category);
   const clearSearch = () => { setSearch(""); setUsers([]); setPosts([]); setHashtagPosts([]); setSearchMore({}); setSearchPages({}); setSearchError(""); searchRequest.current?.abort(); };
+  const renderPerson = (person) => <article className="explore-person" key={person._id}>
+    <Link className="explore-person-link" to={`/profile/${person._id}`}>
+      {person.profilePicture ? <img src={person.profilePicture} alt="" loading="lazy" /> : <span aria-hidden="true">{person.username?.[0]?.toUpperCase()}</span>}
+      <div><strong>@{person.username}</strong>{person.displayName && <span>{person.displayName}</span>}</div>
+    </Link>
+    <button className="explore-message-button" type="button" aria-label={`Message @${person.username}`} onClick={() => navigate(`/messages/${person._id}`)}>Message</button>
+  </article>;
   const renderPostGrid = (items, ariaLabel) => items.length ? <div className="explore-grid" aria-label={ariaLabel}>{items.map((post) => { const image = post.images?.[0] || post.image; return <Link key={post._id} to={`/post/${post._id}`} aria-label={`Post by ${post.user?.username || "user"}`}>{image?.url ? <img src={image.url} alt="" loading="lazy" /> : <span>Post</span>}<span className="explore-post-caption">{post.caption || (post.hashtags || []).map((tag) => `#${tag}`).join(" ")}</span></Link>; })}</div> : null;
 
   return <main className="page explore-page">
@@ -128,7 +135,7 @@ const Explore = () => {
     {loadingSearch && <p role="status">Searching…</p>}
     {search.trim() && !loadingSearch && !searchError && !users.length && !posts.length && !hashtagPosts.length && <p className="profile-empty">No results found for “{search.trim()}”.</p>}
 
-    {users.length > 0 && <section className="explore-section"><h2>People</h2><div className="explore-people">{users.map((person) => <Link className="explore-person" key={person._id} to={`/profile/${person._id}`}>{person.profilePicture ? <img src={person.profilePicture} alt="" /> : <span>{person.username?.[0]?.toUpperCase()}</span>}<div><strong>@{person.username}</strong>{person.displayName && <span>{person.displayName}</span>}</div></Link>)}</div>{searchMore.users && <button type="button" disabled={loadingCategory === "users"} onClick={() => loadSearchMore("users")}>{loadingCategory === "users" ? "Loading…" : "More people"}</button>}</section>}
+    {users.length > 0 && <section className="explore-section"><h2>People</h2><div className="explore-people">{users.map(renderPerson)}</div>{searchMore.users && <button type="button" disabled={loadingCategory === "users"} onClick={() => loadSearchMore("users")}>{loadingCategory === "users" ? "Loading…" : "More people"}</button>}</section>}
     {posts.length > 0 && <section className="explore-section"><h2>Posts</h2>{renderPostGrid(posts, "Search results")}{searchMore.posts && <button type="button" disabled={loadingCategory === "posts"} onClick={() => loadSearchMore("posts")}>{loadingCategory === "posts" ? "Loading…" : "More posts"}</button>}</section>}
     {hashtagPosts.length > 0 && <section className="explore-section"><h2>Hashtag results</h2>{renderPostGrid(hashtagPosts, "Hashtag search results")}{searchMore.hashtags && <button type="button" disabled={loadingCategory === "hashtags"} onClick={() => loadSearchMore("hashtags")}>{loadingCategory === "hashtags" ? "Loading…" : "More hashtag posts"}</button>}</section>}
 
@@ -136,7 +143,7 @@ const Explore = () => {
       {recentSearches.length > 0 && <section className="explore-section"><h2>Recent searches</h2><div className="explore-recents">{recentSearches.map((item) => <button type="button" key={item} onClick={() => selectRecent(item)}>{item}</button>)}</div></section>}
       {exploreError && <section className="feed-state" role="alert"><p>{exploreError}</p><button type="button" onClick={() => { loadExplore(); loadExploreContent(); }}>Retry Explore</button></section>}
       {trending.length > 0 && <section className="explore-section"><h2>Trending hashtags</h2><div className="trend-tags">{trending.map((tag) => <button type="button" key={tag._id} onClick={() => { setSearch(`#${tag._id}`); runSearch(tag._id); }}>#{tag._id} <small>{tag.count}</small></button>)}</div></section>}
-      {suggestedUsers.length > 0 && <section className="explore-section"><h2>Suggested people</h2><div className="suggested-grid">{suggestedUsers.map((person) => <button type="button" key={person._id} onClick={() => navigate(`/profile/${person._id}`)}><strong>@{person.username}</strong><span>{person.displayName || person.bio || "Discover their posts"}</span></button>)}</div></section>}
+      {suggestedUsers.length > 0 && <section className="explore-section"><h2>Suggested people</h2><div className="suggested-grid">{suggestedUsers.map((person) => <article className="suggested-person" key={person._id}><Link to={`/profile/${person._id}`}><strong>@{person.username}</strong><span>{person.displayName || person.bio || "Discover their posts"}</span></Link><button className="explore-message-button" type="button" aria-label={`Message @${person.username}`} onClick={() => navigate(`/messages/${person._id}`)}>Message</button></article>)}</div></section>}
       <section className="explore-section"><h2>Discover posts</h2>{loadingExplore && <div className="explore-skeleton-grid" aria-label="Loading Explore posts">{Array.from({ length: 9 }, (_, index) => <div className="profile-skeleton" key={index} />)}</div>}{exploreError && !explorePosts.length && !loadingExplore && <p>Posts are temporarily unavailable.</p>}{!loadingExplore && !exploreError && !explorePosts.length && <p className="profile-empty">No public posts to explore yet.</p>}{renderPostGrid(explorePosts, "Public posts to explore")}{exploreHasMore && <button type="button" disabled={loadingMoreExplore} onClick={() => loadExplore(exploreCursor, true)}>{loadingMoreExplore ? "Loading more…" : "Load more posts"}</button>}</section>
     </>}
   </main>;
