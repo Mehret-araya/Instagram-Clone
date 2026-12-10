@@ -12,6 +12,8 @@ const userSchema = new mongoose.Schema(
       match: /^[a-zA-Z0-9._]+$/,
     },
 
+    displayName: { type: String, default: "", trim: true, maxlength: 50 },
+
     email: {
       type: String,
       required: true,
