@@ -149,6 +149,17 @@ a { color: inherit; }
 .conversation-row { display: grid; grid-template-columns: 1fr auto; gap: 5px 16px; width: 100%; padding: 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: inherit; text-align: left; }
 .conversation-row span { grid-column: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-row b { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--accent); }
+.messages-page { max-width: 700px; }
+.message-history { display: flex; flex-direction: column; gap: 8px; min-height: 300px; max-height: min(65vh, 720px); overflow-y: auto; margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.message-bubble { max-width: min(82%, 520px); padding: 10px 12px; border-radius: 12px; overflow-wrap: anywhere; }
+.message-bubble p { margin: 0 0 6px; white-space: pre-wrap; }
+.message-bubble small { color: var(--muted); }
+.message-outgoing { align-self: flex-end; background: color-mix(in srgb, var(--accent) 20%, var(--surface)); }
+.message-incoming { align-self: flex-start; background: color-mix(in srgb, var(--muted) 12%, var(--surface)); }
+.messages-page form { display: flex; gap: 8px; }
+.message-input { flex: 1; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: inherit; }
+.message-send { padding: 10px 16px; border: 0; border-radius: 9px; background: var(--accent); color: #fff; }
+.message-send:disabled { opacity: .6; cursor: not-allowed; }
 
 @media (max-width: 760px) {
   .app-shell { display: block; padding-bottom: 62px; }
@@ -170,4 +181,8 @@ a { color: inherit; }
   .story-list { display: flex; overflow-x: auto; }
   .story-list button { min-width: 170px; }
   .story-viewer { grid-template-rows: auto minmax(300px, 62vh) auto; }
+  .messages-page { padding-inline: 0; }
+  .message-history { min-height: 42vh; max-height: 62vh; }
+  .message-bubble { max-width: 90%; }
+  .message-send { padding-inline: 13px; }
 }
