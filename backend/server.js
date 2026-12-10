@@ -27,7 +27,8 @@ import savedRoutes from "./routes/savedRoutes.js";
 import errorMiddleware from "./middleware/errorMiddleware.js";
 
 const app = express();
-const allowedOrigins = (process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean);
+const allowedOrigins = (process.env.CLIENT_URL || (process.env.NODE_ENV === "production" ? "" : "http://localhost:5173,http://127.0.0.1:5173"))
+  .split(",").map((origin) => origin.trim()).filter(Boolean);
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -40,8 +41,8 @@ const apiLimiter = rateLimit({
   },
 });
 
-// Validate essential environment variables before startup.
-const requiredEnv = [
+// Report missing configuration without printing any configured values.
+const configurationKeys = [
   "MONGO_URI",
   "JWT_SECRET",
   "CLIENT_URL",
@@ -50,16 +51,11 @@ const requiredEnv = [
   "CLOUDINARY_API_SECRET",
 ];
 
-const missingEnv = requiredEnv.filter(
+const missingEnv = configurationKeys.filter(
   (key) => !process.env[key]
 );
 
-if (missingEnv.length > 0) {
-  console.error(
-    `Missing required environment variables: ${missingEnv.join(", ")}`
-  );
-  process.exit(1);
-}
+if (missingEnv.length > 0) console.warn(`Backend configuration is incomplete; missing: ${missingEnv.join(", ")}`);
 
 const PORT = process.env.PORT || 5000;
 
@@ -72,6 +68,13 @@ app.use(
 
 app.use(helmet());
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", (req, res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    res.set("Retry-After", "5");
+    return res.status(503).json({ message: "The API database is unavailable. Check MongoDB and retry." });
+  }
+  return next();
+});
 app.use("/api", apiLimiter);
 
 // Routes
@@ -105,18 +108,20 @@ const server = http.createServer(app);
 
 initSocket(server);
 
-// Connect to the database before listening for requests.
-const startServer = async () => {
+// Bind the API immediately; retry database startup without making the port unavailable.
+const startDatabaseConnection = async () => {
   try {
     await connectDB();
-
-    server.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-    });
-  } catch {
-    console.error("Failed to start server");
-    process.exit(1);
+  } catch (error) {
+    const socketCodes = [...new Set(Object.values(error.reason?.servers || {}).map((entry) => entry.error?.code).filter(Boolean))];
+    const detail = socketCodes.length ? `; network error ${socketCodes.join(", ")}` : `; ${error.name || "connection error"}`;
+    console.error(`MongoDB is unavailable${detail}; database-backed API requests will return 503. Retrying in 5 seconds.`);
+    const retry = setTimeout(startDatabaseConnection, 5000);
+    retry.unref();
   }
 };
 
-startServer();
+server.listen(PORT, () => {
+  console.log(`Server listening on port ${PORT}`);
+  void startDatabaseConnection();
+});
