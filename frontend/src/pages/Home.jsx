@@ -343,12 +343,7 @@ const handleSharePost = async (post) => {
 
 
   return (
-    <div
-      style={{
-        maxWidth: "600px",
-        margin: "20px auto",
-      }}
-    >
+    <main className="page feed-page">
 
       <h1>Home Feed</h1>
 
@@ -361,34 +356,22 @@ const handleSharePost = async (post) => {
 
         posts.map((post) => (
 
-          <div
+          <article
             key={post._id}
-            style={{
-              border: "1px solid #ddd",
-              borderRadius: "10px",
-              marginBottom: "20px",
-              overflow: "hidden",
-              backgroundColor: "var(--surface)",
-              boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-            }}
+            className="feed-post"
           >
 
 
-            <div
-              style={{
-                padding: "10px",
-                fontWeight: "bold",
-              }}
-            >
+            <header className="feed-post-header">
               <Link to={`/profile/${post.user?._id || post.user}`}>
                 {post.user?.username || "Unknown User"}
               </Link>
-            </div>
+            </header>
 
 
 
             {(post.images?.length ? post.images : [post.image]).filter(Boolean).map((image, index) => (
-              <img key={image.public_id || image.url} src={image.url} alt={`Post image ${index + 1}`} style={{ width: "100%", maxHeight: "500px", objectFit: "cover" }} loading="lazy" />
+              <img className="feed-post-image" key={image.public_id || image.url} src={image.url} alt={`Post image ${index + 1}`} loading="lazy" />
             ))}
 
 
@@ -411,6 +394,8 @@ const handleSharePost = async (post) => {
 
                 return (
                   <button
+                    type="button"
+                    aria-pressed={isLikedByCurrentUser}
                     onClick={() => handleLike(post._id)}
                     disabled={!currentUserId || pendingLikes[post._id]}
                     style={{
@@ -442,6 +427,8 @@ const handleSharePost = async (post) => {
               )}
 
               <button
+                type="button"
+                aria-pressed={savedPosts.includes(post._id)}
                 onClick={() => handleSave(post._id)}
                 style={{
                   padding: "8px 15px",
@@ -471,7 +458,9 @@ const handleSharePost = async (post) => {
 
   <input
     type="text"
-    placeholder="Add a comment..."
+    aria-label="Add a comment"
+    maxLength={500}
+    placeholder="Add a comment…"
     value={commentText[post._id] || ""}
     onChange={(e) =>
       setCommentText({
@@ -532,12 +521,12 @@ const handleSharePost = async (post) => {
         {comment.text}
       </p>
     </div>
-    {comment.replies?.map((reply) => <div key={reply._id} className="reply-row"><span><strong>{reply.user?.username || "User"}</strong> {reply.text}</span>{(reply.user?._id || reply.user)?.toString() === getCurrentUserId()?.toString() && <button type="button" onClick={() => handleDeleteReply(post._id, comment._id, reply._id)}>Delete</button>}</div>)}
+    {comment.replies?.map((reply) => <div key={reply._id} className="reply-row"><span><strong>{reply.user?.username || "User"}</strong> {reply.text}</span>{(reply.user?._id || reply.user)?.toString() === getCurrentUserId()?.toString() && <button type="button" onClick={() => { if (window.confirm("Delete this reply?")) handleDeleteReply(post._id, comment._id, reply._id); }}>Delete</button>}</div>)}
     <form className="reply-form" onSubmit={(event) => { event.preventDefault(); handleReply(post._id, comment._id); }}><input aria-label="Reply" value={replyText[comment._id] || ""} maxLength={500} onChange={(event) => setReplyText((items) => ({ ...items, [comment._id]: event.target.value }))} placeholder="Reply to comment…" /><button type="submit">Reply</button></form>
 
     {normalizeLikeId(comment.user) === getCurrentUserId()?.toString() && (
       <button
-        onClick={() => handleDeleteComment(post._id, comment._id)}
+        onClick={() => { if (window.confirm("Delete this comment and its replies?")) handleDeleteComment(post._id, comment._id); }}
         disabled={pendingCommentDeletes[comment._id]}
         style={{
           border: "none",
@@ -565,7 +554,7 @@ const handleSharePost = async (post) => {
             </div>
 
 
-          </div>
+          </article>
 
         ))
 
@@ -579,7 +568,7 @@ const handleSharePost = async (post) => {
       {loadingMore && <div className="feed-more-skeleton" aria-label="Loading more posts" />}
       {paginationError && <p role="alert">{paginationError} <button type="button" onClick={loadMore}>Retry</button></p>}
 
-    </div>
+    </main>
   );
   
 };
