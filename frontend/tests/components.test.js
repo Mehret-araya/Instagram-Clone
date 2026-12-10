@@ -25,6 +25,9 @@ let Explore;
 let Story;
 let Messages;
 let NotificationsPage;
+let LoginPage;
+let RegisterPage;
+let authInput;
 
 test("load frontend pages through the Vite React pipeline", async (t) => {
   vite = await createServer({ server: { middlewareMode: true }, appType: "custom" });
@@ -40,6 +43,9 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   ({ default: Story } = await vite.ssrLoadModule("/src/pages/Story.jsx"));
   ({ default: Messages } = await vite.ssrLoadModule("/src/pages/Messages.jsx"));
   ({ default: NotificationsPage } = await vite.ssrLoadModule("/src/pages/Notifications.jsx"));
+  ({ default: LoginPage } = await vite.ssrLoadModule("/src/pages/Login.jsx"));
+  ({ default: RegisterPage } = await vite.ssrLoadModule("/src/pages/Register.jsx"));
+  authInput = await vite.ssrLoadModule("/src/utils/authInput.js");
   postValidation = await vite.ssrLoadModule("/src/utils/postValidation.js");
   storyValidation = await vite.ssrLoadModule("/src/utils/storyValidation.js");
   ({ default: ProtectedRoute } = await vite.ssrLoadModule("/src/routes/ProtectedRoute.jsx"));
@@ -58,6 +64,21 @@ test("load frontend pages through the Vite React pipeline", async (t) => {
   assert.equal(typeof Story, "function");
   assert.equal(typeof Messages, "function");
   assert.equal(typeof NotificationsPage, "function");
+  assert.equal(typeof LoginPage, "function");
+  assert.equal(typeof RegisterPage, "function");
+});
+
+test("sign in and registration accept email text without native email validation, and registration allows an optional @ username", () => {
+  const login = renderToString(React.createElement(MemoryRouter, null,
+    React.createElement(AuthContext.Provider, { value: { login() {} } }, React.createElement(LoginPage))
+  ));
+  const register = renderToString(React.createElement(MemoryRouter, null, React.createElement(RegisterPage)));
+  assert.match(login, /type="text" autoCapitalize="none" autoComplete="username"/);
+  assert.match(register, /type="text" inputMode="email"/);
+  assert.ok(register.includes('pattern="@?[a-zA-Z0-9._]{3,30}"'));
+  assert.match(register, /leading @/);
+  assert.equal(authInput.normalizeLoginIdentifier("  @Mehret_1  "), "Mehret_1");
+  assert.equal(authInput.normalizeLoginIdentifier(" USER@example.com "), "USER@example.com");
 });
 
 test("story upload validation enforces accepted media types and the 50 MB limit", () => {

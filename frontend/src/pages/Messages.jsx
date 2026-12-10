@@ -207,7 +207,7 @@ const handleSend = async (e) => {
     >
       <h1>{conversationUser?.username ? `Messages with @${conversationUser.username}` : "Messages"}</h1>
       <p>{online ? "Online" : "Offline"} · {connected ? "Connected" : "Reconnecting…"}</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error} {loading === false && <button type="button" onClick={fetchMessages}>Retry loading</button>}</p>}
 
       {loading && (
         <p>Loading messages...</p>
