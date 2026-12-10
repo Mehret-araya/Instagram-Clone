@@ -1,6 +1,7 @@
 import multer from "multer";
 import { CloudinaryStorage } from "multer-storage-cloudinary";
 import cloudinary from "../config/cloudinary.js";
+import { validateStoryUpload } from "../utils/storyValidation.js";
 
 const storyStorage = new CloudinaryStorage({
   cloudinary,
@@ -15,8 +16,9 @@ const storyStorage = new CloudinaryStorage({
 const storyUpload = multer({
   storage: storyStorage,
   fileFilter: (req, file, callback) => {
-    if (!/^(image\/(jpeg|png|webp)|video\/(mp4|webm|quicktime))$/.test(file.mimetype)) {
-      const error = new Error("Stories support JPEG, PNG, WebP, MP4, WebM, and MOV media");
+    const validationError = validateStoryUpload(file);
+    if (validationError) {
+      const error = new Error(validationError);
       error.code = "LIMIT_FILE_TYPE";
       return callback(error);
     }
