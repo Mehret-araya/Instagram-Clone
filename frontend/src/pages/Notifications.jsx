@@ -91,19 +91,13 @@ const Notifications = () => {
   };
 
   if (loading) {
-    return <h2>Loading notifications...</h2>;
+    return <main className="page notifications-page" aria-busy="true"><h1>Notifications</h1><p role="status">Loading notifications…</p><div className="notification-skeleton" /><div className="notification-skeleton" /></main>;
   }
 
   return (
-    <div
-      style={{
-        maxWidth: "600px",
-        margin: "30px auto",
-        padding: "20px",
-      }}
-    >
+    <main className="page notifications-page">
       <h1>Notifications</h1>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error} <button type="button" onClick={() => { setLoading(true); fetchNotifications(1); }}>Retry</button></p>}
 
       <section className="pending-requests" aria-labelledby="pending-requests-title">
         <h2 id="pending-requests-title">Follow requests {pendingRequests.length > 0 && <span>({pendingRequests.length})</span>}</h2>
@@ -117,23 +111,7 @@ const Notifications = () => {
         <p>No notifications yet.</p>
       ) : (
         notifications.map((notification) => (
-          <div
-            key={notification._id}
-            onClick={() =>
-              handleMarkAsRead(notification._id)
-            }
-            style={{
-              border: "1px solid #ddd",
-              borderRadius: "8px",
-              padding: "12px",
-              marginBottom: "10px",
-              cursor: "pointer",
-              backgroundColor:
-                notification.isRead
-                  ? "var(--surface)"
-                  : "color-mix(in srgb, var(--accent) 12%, var(--surface))",
-            }}
-          >
+          <article className={`notification-card${notification.isRead ? "" : " notification-unread"}`} key={notification._id}>
             <strong>
               {notification.sender?.username ||
                 "Someone"}
@@ -160,17 +138,18 @@ const Notifications = () => {
                 New
               </small>
             )}
+            {!notification.isRead && <button type="button" className="notification-read-button" onClick={() => handleMarkAsRead(notification._id)}>Mark as read</button>}
             {notification.type === "follow_request" && !notification.isRead && (
               <div className="request-actions">
-                <button type="button" onClick={(event) => { event.stopPropagation(); handleFollowRequest(notification, "accept"); }}>Accept</button>
-                <button type="button" onClick={(event) => { event.stopPropagation(); handleFollowRequest(notification, "decline"); }}>Decline</button>
+                <button type="button" onClick={() => handleFollowRequest(notification, "accept")}>Accept</button>
+                <button type="button" onClick={() => handleFollowRequest(notification, "decline")}>Decline</button>
               </div>
             )}
-          </div>
+          </article>
         ))
       )}
       {hasMore && <button type="button" disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Loading…" : "Load more"}</button>}
-    </div>
+    </main>
   );
 };
 
