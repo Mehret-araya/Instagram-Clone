@@ -4,9 +4,9 @@ import Message from "../models/Message.js";
 import Notification from "../models/Notification.js";
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
-import { sendMessage, getMessages } from "../controllers/messageController.js";
+import { sendMessage, getConversations, getMessages } from "../controllers/messageController.js";
 import { getNotifications, markAsRead } from "../controllers/notificationController.js";
-import { authenticateSocket } from "../socket/socket.js";
+import { authenticateSocket, canSocketSendMessage } from "../socket/socket.js";
 
 const senderId = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const recipientId = "bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -29,6 +29,42 @@ test("messages are denied when either side has blocked the other", async (t) => 
   t.mock.method(Message, "create", async () => assert.fail("blocked message must not be persisted"));
   const res = response();
   await sendMessage({ user: { _id: senderId, blockedUsers: [] }, body: { receiver: recipientId, text: "hello" } }, res, assert.fail);
+  assert.equal(res.statusCode, 404);
+});
+
+test("messaging a private account requires an accepted follow", async (t) => {
+  const recipient = { _id: recipientId, isPrivate: true, followers: [], blockedUsers: [] };
+  t.mock.method(User, "findById", async () => recipient);
+  t.mock.method(Message, "create", async () => assert.fail("private message must not be persisted"));
+  const res = response();
+  await sendMessage({ user: { _id: senderId, blockedUsers: [] }, body: { receiver: recipientId, text: "hello" } }, res, assert.fail);
+  assert.equal(res.statusCode, 404);
+});
+
+test("accepted followers can message private accounts and inbox lists the first message", async (t) => {
+  const recipient = { _id: recipientId, isPrivate: true, followers: [senderId], blockedUsers: [] };
+  t.mock.method(User, "findById", async () => recipient);
+  t.mock.method(Message, "create", async (data) => ({ _id: "first-message", ...data, isRead: false, isDelivered: false }));
+  t.mock.method(Notification, "create", async (data) => ({ _id: "notification-id", ...data }));
+  const sendResponse = response();
+  await sendMessage({ user: { _id: senderId, blockedUsers: [] }, body: { receiver: recipientId, text: "hello" } }, sendResponse, assert.fail);
+  assert.equal(sendResponse.statusCode, 201);
+
+  const firstMessage = { _id: "first-message", sender: recipientId, receiver: senderId, text: "hello", createdAt: new Date(), isRead: false };
+  const query = { sort() { return this; }, limit() { return this; }, async lean() { return [firstMessage]; } };
+  t.mock.method(Message, "find", () => query);
+  t.mock.method(User, "find", () => ({ select: async () => [{ ...recipient, _id: recipientId, isPrivate: false }] }));
+  const inboxResponse = response();
+  await getConversations({ user: { _id: senderId, blockedUsers: [] } }, inboxResponse, assert.fail);
+  assert.equal(inboxResponse.body.conversations.length, 1);
+  assert.equal(inboxResponse.body.conversations[0].lastMessage._id, "first-message");
+});
+
+test("a sender cannot message a user they have blocked", async (t) => {
+  t.mock.method(User, "findById", async () => ({ _id: recipientId, isPrivate: false, followers: [], blockedUsers: [] }));
+  t.mock.method(Message, "create", async () => assert.fail("blocked message must not be persisted"));
+  const res = response();
+  await sendMessage({ user: { _id: senderId, blockedUsers: [recipientId] }, body: { receiver: recipientId, text: "hello" } }, res, assert.fail);
   assert.equal(res.statusCode, 404);
 });
 
@@ -75,4 +111,18 @@ test("Socket.IO rejects missing tokens and validates token version for authentic
   result = await runAuth(token, { _id: senderId, tokenVersion: 1, blockedUsers: [] });
   assert.equal(result.error, undefined);
   assert.equal(result.socket.user._id, senderId);
+});
+
+test("Socket.IO message authorization uses current block and private-follow state", () => {
+  const connectedUser = { _id: senderId, blockedUsers: [], tokenVersion: 0 };
+  const publicRecipient = { _id: recipientId, blockedUsers: [], isPrivate: false, followers: [] };
+  const senderAfterBlock = { ...connectedUser, blockedUsers: [recipientId] };
+  assert.equal(canSocketSendMessage(senderAfterBlock, publicRecipient), false);
+
+  const recipientAfterBlock = { ...publicRecipient, blockedUsers: [senderId] };
+  assert.equal(canSocketSendMessage(connectedUser, recipientAfterBlock), false);
+
+  const privateRecipient = { ...publicRecipient, isPrivate: true, followers: [] };
+  assert.equal(canSocketSendMessage(connectedUser, privateRecipient), false);
+  assert.equal(canSocketSendMessage(connectedUser, { ...privateRecipient, followers: [senderId] }), true);
 });
