@@ -7,6 +7,7 @@ import {
     getStories,
     viewStory,
     getStoryViewers,
+    deleteStory,
 } from "../controllers/storyController.js";
 
 const router = express.Router();
@@ -35,6 +36,7 @@ router.put(
 );
 
 router.get("/:id/viewers", authMiddleware, getStoryViewers);
+router.delete("/:id", authMiddleware, deleteStory);
 
 
 export default router;
