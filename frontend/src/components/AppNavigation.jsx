@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import { AuthContext } from "../context/AuthContextValue";
 import socket from "../services/socket";
 import api from "../services/api";
+import useAppearance from "../context/useAppearance";
 
 const iconPaths = {
   Home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /></>,
@@ -22,22 +23,10 @@ const NavIcon = ({ name, size = 22 }) => <svg aria-hidden="true" width={size} he
 
 const AppNavigation = () => {
   const { user, logout } = useContext(AuthContext);
+  const { dark, toggleAppearance } = useAppearance();
   const userId = user?._id || user?.id;
   const navigate = useNavigate();
-  const [dark, setDark] = useState(() => {
-    try {
-      const saved = localStorage.getItem("theme");
-      if (saved === "dark" || saved === "light") return saved === "dark";
-    } catch { /* Use system preference when storage is unavailable. */ }
-    return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-  });
   const [unread, setUnread] = useState(0);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = dark ? "dark" : "light";
-    try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch { /* Theme remains active for this session. */ }
-  }, [dark]);
 
   useEffect(() => {
     const onNotification = () => setUnread((count) => count + 1);
@@ -59,7 +48,7 @@ const AppNavigation = () => {
   ];
   const mobileItems = items.filter(({ name }) => ["Home", "Explore", "Create", "Messages", "Profile"].includes(name));
   const signOut = () => { logout(); navigate("/login", { replace: true }); };
-  const themeToggle = (className = "") => <button type="button" className={`theme-switch ${className}`} role="switch" aria-checked={dark} aria-label="Dark appearance" onClick={() => setDark((value) => !value)}><span className="theme-switch-track"><span className="theme-switch-thumb" /></span><span className="nav-label">Dark appearance</span></button>;
+  const themeToggle = (className = "") => <button type="button" className={`theme-switch ${className}`} role="switch" aria-checked={dark} aria-label="Dark appearance" onClick={toggleAppearance}><span className="theme-switch-track"><span className="theme-switch-thumb" /></span><span className="nav-label">Dark appearance</span></button>;
 
   return (
     <aside className="app-navigation">
