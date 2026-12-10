@@ -75,24 +75,26 @@ export const registerUser = async (req, res, next) => {
 // Login User
 export const loginUser = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const identifier = req.body?.identifier ?? req.body?.email;
 
     if (
-      typeof email !== "string" ||
+      typeof identifier !== "string" ||
       typeof password !== "string" ||
-      !email.trim() ||
+      !identifier.trim() ||
       !password
     ) {
       return res.status(400).json({
-        message: "Email and password are required",
+        message: "Email or username and password are required",
       });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const user = await User.findOne({
-      email: normalizedEmail,
-    });
+    const normalizedIdentifier = identifier.trim().toLowerCase();
+    const isUsername = normalizedIdentifier.startsWith("@") || !normalizedIdentifier.includes("@");
+    const lookup = isUsername
+      ? { username: { $regex: `^${normalizedIdentifier.replace(/^@/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } }
+      : { email: normalizedIdentifier };
+    const user = await User.findOne(lookup);
 
     // Use a generic error to avoid revealing account existence.
     if (!user) {
