@@ -18,6 +18,8 @@ const Messages = () => {
   const [messagePage, setMessagePage] = useState(1);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [connected, setConnected] = useState(socket.connected);
+  const [sending, setSending] = useState(false);
 
   // Get conversation
   const fetchMessages = useCallback(async () => {
@@ -69,6 +71,7 @@ useEffect(() => {
 
   const handleConnect = () => {
     socket.emit("join");
+    if (userId) socket.emit("checkOnline", { userId });
   };
 
   socket.on("connect", handleConnect);
@@ -95,11 +98,15 @@ const handleMessageSent = (message) => {
 };
 
 const handleMessageError = (payload) => setError(payload?.message || "Message could not be sent.");
+const handleSocketConnect = () => { setConnected(true); setError(""); };
+const handleSocketDisconnect = () => setConnected(false);
+const handleConnectError = () => { setConnected(false); setError("Messaging connection lost. Reconnecting…"); };
 const handleMessagesRead = (data) => {
   if (data.readerId === userId) setMessages((previous) => previous.map((message) => (message.sender?._id || message.sender) === (user?._id || user?.id) ? { ...message, isRead: true } : message));
 };
 const handleUserOnline = (data) => { if (data.userId === userId) setOnline(true); };
 const handleUserOffline = (data) => { if (data.userId === userId) setOnline(false); };
+const handlePresence = (data) => { if (data.userId === userId) setOnline(Boolean(data.online)); };
 
 socket.on(
   "receiveMessage",
@@ -110,6 +117,10 @@ socket.on("messageError", handleMessageError);
 socket.on("messagesRead", handleMessagesRead);
 socket.on("userOnline", handleUserOnline);
 socket.on("userOffline", handleUserOffline);
+socket.on("presence", handlePresence);
+socket.on("connect", handleSocketConnect);
+socket.on("disconnect", handleSocketDisconnect);
+socket.on("connect_error", handleConnectError);
 
 
 // User is typing
@@ -147,6 +158,10 @@ return () => {
   socket.off("messagesRead", handleMessagesRead);
   socket.off("userOnline", handleUserOnline);
   socket.off("userOffline", handleUserOffline);
+  socket.off("presence", handlePresence);
+  socket.off("connect", handleSocketConnect);
+  socket.off("disconnect", handleSocketDisconnect);
+  socket.off("connect_error", handleConnectError);
   socket.off("userTyping", handleUserTyping);
   socket.off("userStoppedTyping", handleUserStoppedTyping);
 };
@@ -158,7 +173,7 @@ return () => {
 const handleSend = async (e) => {
   e.preventDefault();
 
-  if (!text.trim()) {
+  if (!text.trim() || sending) {
     return;
   }
 
@@ -166,13 +181,21 @@ const handleSend = async (e) => {
     return;
   }
 
-  socket.emit("sendMessage", {
+  if (!socket.connected) { setError("Messaging is reconnecting. Your message has not been sent yet."); return; }
+  setError("");
+  setSending(true);
+  socket.timeout(10000).emit("sendMessage", {
     receiver: userId,
     text: text.trim(),
+  }, (timeoutError, result) => {
+    setSending(false);
+    if (timeoutError) { setError("The server did not confirm this message. Check the conversation before retrying."); return; }
+    if (result?.error) { setError(result.error); return; }
+    const message = result?.message;
+    if (message) setMessages((previous) => previous.some((item) => item._id === message._id) ? previous : [...previous, message]);
+    setText("");
+    socket.emit("stopTyping", { receiverId: userId });
   });
-
-  setError("");
-  setText("");
 };
 
   if (!userId) return <ConversationList />;
@@ -180,29 +203,17 @@ const handleSend = async (e) => {
 
   return (
     <div
-      style={{
-        maxWidth: "600px",
-        margin: "30px auto",
-        padding: "20px",
-      }}
+      className="page messages-page"
     >
       <h1>{conversationUser?.username ? `Messages with @${conversationUser.username}` : "Messages"}</h1>
-      <p>{online ? "Online" : "Offline"}</p>
+      <p>{online ? "Online" : "Offline"} · {connected ? "Connected" : "Reconnecting…"}</p>
       {error && <p role="alert">{error}</p>}
 
       {loading && (
         <p>Loading messages...</p>
       )}
 
-      <div
-        style={{
-          border: "1px solid #ddd",
-          borderRadius: "10px",
-          padding: "15px",
-          minHeight: "300px",
-          marginBottom: "15px",
-        }}
-      >
+      <div className="message-history">
         {hasOlderMessages && <button type="button" disabled={loadingOlder} onClick={loadOlderMessages}>{loadingOlder ? "Loading…" : "Load earlier messages"}</button>}
         {typing && (
   <p>
@@ -216,17 +227,10 @@ const handleSend = async (e) => {
             (() => { const sent = (message.sender?._id || message.sender) === (user?._id || user?.id); return (
             <div
               key={message._id}
-              style={{
-                padding: "10px",
-                marginBottom: "8px",
-                marginLeft: sent ? "auto" : 0,
-                maxWidth: "82%",
-                backgroundColor: sent ? "color-mix(in srgb, var(--accent) 20%, var(--surface))" : "color-mix(in srgb, var(--muted) 12%, var(--surface))",
-                borderRadius: "8px",
-              }}
+              className={`message-bubble${sent ? " message-outgoing" : " message-incoming"}`}
             >
               <p>{message.text}</p>
-              <small>{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{sent ? ` · ${message.isRead ? "Read" : "Sent"}` : ""}</small>
+              <small>{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{sent ? ` · ${message.isRead ? "Read" : message.isDelivered ? "Delivered" : "Sent"}` : ""}</small>
             </div>
             ); })()
           ))
@@ -238,6 +242,7 @@ const handleSend = async (e) => {
   type="text"
   placeholder="Type a message..."
   value={text}
+  maxLength={1000}
   onChange={(e) => {
     const value = e.target.value;
 
@@ -257,20 +262,10 @@ const handleSend = async (e) => {
       }
     }
   }}
-  style={{
-    width: "75%",
-    padding: "12px",
-    boxSizing: "border-box",
-  }}
+  className="message-input"
 />
-        <button
-          type="submit"
-          style={{
-            width: "25%",
-            padding: "12px",
-          }}
-        >
-          Send
+        <button className="message-send" disabled={!connected || !text.trim() || sending} type="submit">
+          {sending ? "Sending…" : "Send"}
         </button>
       </form>
     </div>
@@ -280,11 +275,34 @@ const handleSend = async (e) => {
 const ConversationList = () => {
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const navigate = useNavigate();
   useEffect(() => {
-    api.get("/messages").then(({ data }) => setConversations(data.conversations || [])).catch(() => {}).finally(() => setLoading(false));
+    const load = () => api.get("/messages").then(({ data }) => setConversations(data.conversations || [])).catch(() => setError("Could not load conversations.")).finally(() => setLoading(false));
+    const onIncoming = (message) => {
+      const other = (message.sender?._id || message.sender);
+      setConversations((items) => {
+        const index = items.findIndex((item) => item.user._id === other);
+        if (index < 0) { load(); return items; }
+        const updated = [...items];
+        const [entry] = updated.splice(index, 1);
+        updated.unshift({ ...entry, lastMessage: message, unread: entry.unread + 1 });
+        return updated;
+      });
+    };
+    const onSent = (message) => {
+      const other = (message.receiver?._id || message.receiver);
+      setConversations((items) => {
+        const index = items.findIndex((item) => item.user._id === other);
+        if (index < 0) { load(); return items; }
+        const updated = [...items]; const [entry] = updated.splice(index, 1);
+        updated.unshift({ ...entry, lastMessage: message }); return updated;
+      });
+    };
+    load(); socket.on("receiveMessage", onIncoming); socket.on("messageSent", onSent);
+    return () => { socket.off("receiveMessage", onIncoming); socket.off("messageSent", onSent); };
   }, []);
-  return <main className="page"><h1>Messages</h1>{loading ? <p>Loading conversations…</p> : conversations.length ? conversations.map(({ user, lastMessage, unread }) => <button className="conversation-row" key={user._id} onClick={() => navigate(`/messages/${user._id}`)}><strong>{user.username}</strong><span>{lastMessage.text}</span>{unread > 0 && <b>{unread}</b>}</button>) : <p>No conversations yet. Visit Explore and message someone.</p>}</main>;
+  return <main className="page"><h1>Messages</h1>{error && <p role="alert">{error} <button onClick={() => window.location.reload()}>Retry</button></p>}{loading ? <p role="status">Loading conversations…</p> : conversations.length ? conversations.map(({ user, lastMessage, unread }) => <button className="conversation-row" key={user._id} onClick={() => navigate(`/messages/${user._id}`)}><strong>@{user.username}</strong><span>{lastMessage.text}</span><small>{new Date(lastMessage.createdAt).toLocaleString()}</small>{unread > 0 && <b aria-label={`${unread} unread messages`}>{unread}</b>}</button>) : <p>No conversations yet. Visit Explore and message someone.</p>}</main>;
 };
 
 export default Messages;
