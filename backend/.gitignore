@@ -21,3 +21,6 @@ Thumbs.db
 # Build folders
 dist/
 build/
+
+# Local test-account credentials (use test-user.example.json as a template)
+test-user.json
