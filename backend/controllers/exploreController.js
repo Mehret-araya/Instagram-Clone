@@ -1,12 +1,13 @@
 
 import Post from "../models/Post.js";
 import User from "../models/User.js";
-import { getVisibleAccountIds } from "../utils/access.js";
+import { getDiscoverableAccountIds } from "../utils/access.js";
+import { buildFeedFilter, encodeFeedCursor, parseFeedPagination } from "../utils/feedPagination.js";
 
 // Get Trending Hashtags
 export const getTrendingHashtags = async (req, res, next) => {
   try {
-    const visibleIds = await getVisibleAccountIds(req.user);
+    const visibleIds = await getDiscoverableAccountIds(req.user);
     const hashtags = await Post.aggregate([
       { $match: { user: { $in: visibleIds } } },
       {
@@ -37,6 +38,22 @@ export const getTrendingHashtags = async (req, res, next) => {
   }
 };
 
+export const getExplorePosts = async (req, res, next) => {
+  try {
+    const pagination = parseFeedPagination(req.query);
+    if (pagination.error) return res.status(400).json({ message: pagination.error });
+    const visibleIds = await getDiscoverableAccountIds(req.user);
+    const posts = await Post.find(buildFeedFilter(visibleIds, pagination.cursor))
+      .select("user image images caption hashtags createdAt")
+      .populate("user", "username displayName profilePicture")
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(pagination.limit + 1);
+    const hasMore = posts.length > pagination.limit;
+    const page = posts.slice(0, pagination.limit);
+    return res.json({ posts: page, limit: pagination.limit, hasMore, nextCursor: hasMore ? encodeFeedCursor(page[page.length - 1]) : null });
+  } catch (error) { next(error); }
+};
+
 // Get Recommended Users
 export const getRecommendations = async (req, res, next) => {
   try {
@@ -57,9 +74,10 @@ export const getRecommendations = async (req, res, next) => {
       _id: {
         $nin: [...followingIds, currentUser._id, ...currentUser.blockedUsers],
       },
+      isPrivate: false,
       blockedUsers: { $ne: currentUser._id },
     })
-      .select("username profilePicture bio isPrivate")
+      .select("username displayName profilePicture bio")
       .limit(10);
 
     res.status(200).json({
@@ -89,12 +107,12 @@ export const getSuggestedUsers = async (req, res, next) => {
           ...currentUser.following,
           currentUser._id,
           ...currentUser.blockedUsers,
-          ...currentUser.blockedUsers,
         ],
       },
+      isPrivate: false,
       blockedUsers: { $ne: currentUser._id },
     })
-      .select("username profilePicture bio isPrivate")
+      .select("username displayName profilePicture bio")
       .limit(10);
 
     res.status(200).json({
@@ -110,7 +128,7 @@ export const getSuggestedUsers = async (req, res, next) => {
 // Get Popular Posts
 export const getPopularPosts = async (req, res, next) => {
   try {
-    const visibleIds = await getVisibleAccountIds(req.user);
+    const visibleIds = await getDiscoverableAccountIds(req.user);
     const posts = await Post.aggregate([
       { $match: { user: { $in: visibleIds } } },
       {
