@@ -1,158 +1,75 @@
-
 import User from "../models/User.js";
 import Post from "../models/Post.js";
 import { getVisibleAccountIds } from "../utils/access.js";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const getSearchTerm = (value) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= 50 ? value.trim() : null;
+const parsePage = (query) => {
+  const rawPage = query.page ?? "1";
+  const rawLimit = query.limit ?? "15";
+  if (!/^\d+$/.test(String(rawPage)) || !/^\d+$/.test(String(rawLimit))) return { error: "Page and limit must be positive whole numbers" };
+  const page = Number(rawPage); const limit = Number(rawLimit);
+  if (page < 1 || page > 10000 || limit < 1 || limit > 30) return { error: "Page must be positive and limit must be between 1 and 30" };
+  return { page, limit, skip: (page - 1) * limit };
+};
+const pageMetadata = (pagination, total) => ({ page: pagination.page, limit: pagination.limit, total, hasMore: pagination.page * pagination.limit < total });
 
-// Save Recent Search
 export const saveRecentSearch = async (req, res, next) => {
   try {
-    const { search } = req.body;
-
-    if (typeof search !== "string" || !search.trim() || search.length > 100) {
-      return res.status(400).json({
-        message: "Search term is required",
-      });
-    }
-
+    const search = req.body?.search;
+    if (typeof search !== "string" || !search.trim() || search.trim().length > 100) return res.status(400).json({ message: "Search term must contain 1 to 100 characters" });
     const user = await User.findById(req.user._id);
-
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
+    if (!user) return res.status(404).json({ message: "User not found" });
     const searchTerm = search.trim();
-
-    // Remove duplicate searches (case-insensitive)
-    user.recentSearches = user.recentSearches.filter(
-      (item) =>
-        item.toLowerCase() !== searchTerm.toLowerCase()
-    );
-
-    // Add the latest search at the beginning
+    user.recentSearches = user.recentSearches.filter((item) => item.toLowerCase() !== searchTerm.toLowerCase());
     user.recentSearches.unshift(searchTerm);
-
-    // Keep only the last 10 searches
     user.recentSearches = user.recentSearches.slice(0, 10);
-
     await user.save();
-
-    res.status(200).json({
-      message: "Search saved successfully",
-      recentSearches: user.recentSearches,
-    });
-  } catch (error) {
-    next(error);
-  }
+    return res.json({ message: "Search saved successfully", recentSearches: user.recentSearches });
+  } catch (error) { next(error); }
 };
 
-// Get Recent Searches
 export const getRecentSearches = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id)
-      .select("recentSearches");
-
-    if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
-    res.status(200).json({
-      recentSearches: user.recentSearches,
-    });
-  } catch (error) {
-    next(error);
-  }
+    const user = await User.findById(req.user._id).select("recentSearches");
+    if (!user) return res.status(404).json({ message: "User not found" });
+    return res.json({ recentSearches: user.recentSearches });
+  } catch (error) { next(error); }
 };
 
-// Search Users
 export const searchUsers = async (req, res, next) => {
   try {
-    const { q } = req.query;
-
-    if (typeof q !== "string" || !q.trim() || q.length > 50) {
-      return res.status(400).json({
-        message: "Search query is required",
-      });
-    }
-
-    const users = await User.find({
-      username: {
-        $regex: escapeRegex(q.trim()),
-        $options: "i",
-      },
-      _id: { $ne: req.user._id, $nin: req.user.blockedUsers },
-      blockedUsers: { $ne: req.user._id },
-    }).select("username profilePicture bio isPrivate _id").limit(30);
-
-    res.status(200).json({
-      message: "Users fetched successfully",
-      count: users.length,
-      users,
-    });
-  } catch (error) {
-    next(error);
-  }
+    const term = getSearchTerm(req.query.q);
+    if (!term) return res.status(400).json({ message: "Search query must contain 1 to 50 characters" });
+    const pagination = parsePage(req.query);
+    if (pagination.error) return res.status(400).json({ message: pagination.error });
+    const regex = { $regex: escapeRegex(term), $options: "i" };
+    const filter = { $or: [{ username: regex }, { displayName: regex }], isPrivate: false,
+      _id: { $ne: req.user._id, $nin: req.user.blockedUsers }, blockedUsers: { $ne: req.user._id } };
+    const [users, total] = await Promise.all([
+      User.find(filter).select("username displayName profilePicture bio _id").sort({ username: 1, _id: 1 }).skip(pagination.skip).limit(pagination.limit),
+      User.countDocuments(filter),
+    ]);
+    return res.json({ message: "Users fetched successfully", count: users.length, users, ...pageMetadata(pagination, total) });
+  } catch (error) { next(error); }
 };
 
-// Search Hashtags
-export const searchHashtags = async (req, res, next) => {
+const searchPostResults = async (req, res, next, field) => {
   try {
-    const { q } = req.query;
-
-    if (typeof q !== "string" || !q.trim() || q.length > 50) {
-      return res.status(400).json({
-        message: "Search query is required",
-      });
-    }
-
+    const term = getSearchTerm(req.query.q);
+    if (!term) return res.status(400).json({ message: "Search query must contain 1 to 50 characters" });
+    const pagination = parsePage(req.query);
+    if (pagination.error) return res.status(400).json({ message: pagination.error });
     const visibleIds = await getVisibleAccountIds(req.user);
-    const posts = await Post.find({ user: { $in: visibleIds },
-      hashtags: {
-        $regex: escapeRegex(q.trim()),
-        $options: "i",
-      },
-    }).populate("user", "username profilePicture").sort({ createdAt: -1 }).limit(30);
-
-    res.status(200).json({
-      message: "Hashtags found successfully",
-      count: posts.length,
-      posts,
-    });
-  } catch (error) {
-    next(error);
-  }
+    const queryValue = field === "hashtags" ? term.replace(/^#/, "") : term;
+    const filter = { user: { $in: visibleIds }, [field]: { $regex: escapeRegex(queryValue), $options: "i" } };
+    const [posts, total] = await Promise.all([
+      Post.find(filter).select("user image images caption hashtags createdAt").populate("user", "username displayName profilePicture").sort({ createdAt: -1, _id: -1 }).skip(pagination.skip).limit(pagination.limit),
+      Post.countDocuments(filter),
+    ]);
+    return res.json({ message: field === "hashtags" ? "Hashtags found successfully" : "Posts fetched successfully", count: posts.length, posts, ...pageMetadata(pagination, total) });
+  } catch (error) { next(error); }
 };
 
-// Search Posts
-export const searchPosts = async (req, res, next) => {
-  try {
-    const { q } = req.query;
-
-    if (typeof q !== "string" || !q.trim() || q.length > 50) {
-      return res.status(400).json({
-        message: "Search query is required",
-      });
-    }
-
-    const visibleIds = await getVisibleAccountIds(req.user);
-    const posts = await Post.find({ user: { $in: visibleIds },
-      caption: {
-        $regex: escapeRegex(q.trim()),
-        $options: "i",
-      },
-    }).populate("user", "username profilePicture").sort({ createdAt: -1 }).limit(30);
-
-    res.status(200).json({
-      message: "Posts fetched successfully",
-      count: posts.length,
-      posts,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+export const searchHashtags = (req, res, next) => searchPostResults(req, res, next, "hashtags");
+export const searchPosts = (req, res, next) => searchPostResults(req, res, next, "caption");
