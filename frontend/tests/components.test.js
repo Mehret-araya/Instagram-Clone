@@ -98,6 +98,11 @@ test("messaging inbox and notification screen render loading and empty-state she
   const inbox = renderToString(React.createElement(MemoryRouter, null, React.createElement(AuthContext.Provider, { value: { user: { id: "user-1" } } }, React.createElement(Messages))));
   assert.match(inbox, /Messages/);
   assert.match(inbox, /Loading conversations/);
+  const conversation = renderToString(React.createElement(MemoryRouter, { initialEntries: ["/messages/recipient-1"] },
+    React.createElement(Routes, null, React.createElement(Route, { path: "/messages/:userId", element: React.createElement(AuthContext.Provider, { value: { user: { id: "sender-1" } } }, React.createElement(Messages)) }))
+  ));
+  assert.match(conversation, /aria-label="Message"/);
+  assert.match(conversation, />Send</);
   const notifications = renderToString(React.createElement(NotificationsPage));
   assert.match(notifications, /Loading notifications/);
 });
